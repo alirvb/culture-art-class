@@ -57,6 +57,7 @@ import {
   createAssignment,
   deleteAssignment,
   deleteClassRoster,
+  deleteSubmissionPermanently,
   generateTeacherRecoveryCode,
   getQuickFeedbackChips,
   recoverTeacherPassword,
@@ -213,6 +214,7 @@ export function TeacherPanel({
 
   // ---- Assignments Create / Edit ----
   const [editingAssignId, setEditingAssignId] = useState<string | null>(null)
+  const [editingAssignPrevRefUrl, setEditingAssignPrevRefUrl] = useState('')
   const [aTitle, setATitle] = useState('')
   const [aDesc, setADesc] = useState('')
   const [aTips, setATips] = useState('')
@@ -272,27 +274,28 @@ export function TeacherPanel({
     return Array.from(set)
   }, [rosters, activeSubs])
 
-  const filtered = useMemo(
-    () =>
-      activeSubs
-        .filter((s) => fGrade === 'all' || s.grade === Number(fGrade))
-        .filter((s) => fClass === 'all' || s.class_name === fClass)
-        .filter((s) => fAssign === 'all' || s.assignment_id === fAssign)
-        .filter((s) =>
-          fStatus === 'all'
-            ? true
-            : fStatus === 'بررسی نشده'
-              ? isUngradedStatus(s.status)
-              : s.status === fStatus
-        )
-        .filter(
-          (s) =>
-            !search.trim() ||
-            s.student_name.includes(search.trim()) ||
-            s.tracking_code.includes(search.trim().toUpperCase())
-        ),
-    [activeSubs, fGrade, fClass, fAssign, fStatus, search]
-  )
+  const archivedSubs = useMemo(() => submissions.filter((s) => s.archived), [submissions])
+
+  const filtered = useMemo(() => {
+    const pool = fStatus === 'archived' ? archivedSubs : activeSubs
+    return pool
+      .filter((s) => fGrade === 'all' || s.grade === Number(fGrade))
+      .filter((s) => fClass === 'all' || s.class_name === fClass)
+      .filter((s) => fAssign === 'all' || s.assignment_id === fAssign)
+      .filter((s) =>
+        fStatus === 'all' || fStatus === 'archived'
+          ? true
+          : fStatus === 'بررسی نشده'
+            ? isUngradedStatus(s.status)
+            : s.status === fStatus
+      )
+      .filter(
+        (s) =>
+          !search.trim() ||
+          s.student_name.includes(search.trim()) ||
+          s.tracking_code.includes(search.trim().toUpperCase())
+      )
+  }, [activeSubs, archivedSubs, fGrade, fClass, fAssign, fStatus, search])
 
   const stats = useMemo(
     () => ({
@@ -307,9 +310,9 @@ export function TeacherPanel({
   // Keep selected submission synced with refreshed submissions list
   useEffect(() => {
     if (!selected) return
-    const fresh = activeSubs.find((s) => s.id === selected.id)
+    const fresh = submissions.find((s) => s.id === selected.id)
     if (fresh) setSelected(fresh)
-  }, [activeSubs])
+  }, [submissions])
 
   const openSubmission = (s: Submission, keepFeedbackBanner = false) => {
     setSelected(s)
@@ -754,6 +757,7 @@ export function TeacherPanel({
   // ---- Assignment Helpers ----
   const resetAssignmentForm = () => {
     setEditingAssignId(null)
+    setEditingAssignPrevRefUrl('')
     setATitle('')
     setADesc('')
     setATips('')
@@ -765,6 +769,7 @@ export function TeacherPanel({
 
   const startEditAssignment = (a: Assignment) => {
     setEditingAssignId(a.id)
+    setEditingAssignPrevRefUrl(a.reference_image_url || '')
     setATitle(a.title)
     setADesc(a.description || '')
     setATips(a.teacher_tips || '')
@@ -794,15 +799,19 @@ export function TeacherPanel({
     setSavingAssign(true)
     try {
       if (editingAssignId) {
-        await updateAssignment(editingAssignId, {
-          title: aTitle.trim(),
-          description: aDesc.trim(),
-          teacher_tips: aTips.trim(),
-          grade: aGrade,
-          deadline: aDeadline || null,
-          reference_image_url: aRefImgUrl,
-          color_palette: aPalette,
-        })
+        await updateAssignment(
+          editingAssignId,
+          {
+            title: aTitle.trim(),
+            description: aDesc.trim(),
+            teacher_tips: aTips.trim(),
+            grade: aGrade,
+            deadline: aDeadline || null,
+            reference_image_url: aRefImgUrl,
+            color_palette: aPalette,
+          },
+          editingAssignPrevRefUrl
+        )
         showToast('ok', 'تکلیف با موفقیت ویرایش شد.')
       } else {
         await createAssignment({
@@ -1094,10 +1103,11 @@ export function TeacherPanel({
               </select>
 
               <select value={fStatus} onChange={(e) => setFStatus(e.target.value)} className="px-3 py-2 text-xs font-bold">
-                <option value="all">همه وضعیت‌ها</option>
+                <option value="all">همه وضعیت‌های فعال</option>
                 <option value="بررسی نشده">در انتظار بررسی</option>
                 <option value="بررسی شده">بررسی شده</option>
                 <option value="نمره داده شده">نمره داده شده</option>
+                <option value="archived">آرشیوشده‌ها ({toPersianDigits(archivedSubs.length)})</option>
               </select>
 
               <div className="relative">
@@ -1489,7 +1499,7 @@ export function TeacherPanel({
                       )}
                     </AnimatePresence>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={async () => {
@@ -1540,19 +1550,72 @@ export function TeacherPanel({
                         <span>{selected.featured ? 'در دیوار منتخب ★' : 'افزودن به دیوار'}</span>
                       </button>
 
+                      {selected.archived ? (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await updateSubmission(selected.id, { archived: false })
+                              setSelected({ ...selected, archived: false })
+                              await onRefresh()
+                              showToast('ok', 'اثر از آرشیو بازگردانی شد.')
+                            } catch {
+                              showToast('err', 'خطا در بازگردانی اثر؛ لطفاً اتصال اینترنت را بررسی کنید')
+                            }
+                          }}
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-strong)] text-xs font-bold hover:border-[var(--emerald)]"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 text-[var(--emerald)]" />
+                          <span>بازگردانی از آرشیو</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!confirm('این اثر موقتاً آرشیو شود؟ (فایل آن نگهداری می‌شود)')) return
+                            try {
+                              await updateSubmission(selected.id, { archived: true, featured: false })
+                              setSelected(null)
+                              setQueueIds((prev) => prev.filter((id) => id !== selected.id))
+                              await onRefresh()
+                              showToast('ok', 'اثر به آرشیو موقت منتقل شد.')
+                            } catch {
+                              showToast('err', 'خطا در آرشیو اثر؛ لطفاً اتصال اینترنت را بررسی کنید')
+                            }
+                          }}
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-strong)] text-xs font-bold hover:border-amber-500"
+                        >
+                          <Archive className="w-3.5 h-3.5 text-amber-500" />
+                          <span>آرشیو موقت</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={async () => {
-                          if (!confirm('آیا مطمئن هستید که این اثر آرشیو/حذف شود؟')) return
-                          await updateSubmission(selected.id, { archived: true })
-                          setSelected(null)
-                          await onRefresh()
-                          showToast('ok', 'اثر آرشیو شد.')
+                          if (
+                            !confirm(
+                              'آیا مطمئن هستید که این اثر و تصویر آن برای همیشه از پایگاه داده و فضای ذخیره‌سازی حذف شوند؟ این عمل قابل بازگشت نیست.'
+                            )
+                          ) {
+                            return
+                          }
+                          try {
+                            await deleteSubmissionPermanently(selected)
+                            setSelected(null)
+                            setQueueIds((prev) => prev.filter((id) => id !== selected.id))
+                            await onRefresh()
+                            showToast('ok', 'اثر و تصویر آن برای همیشه حذف شدند.')
+                          } catch {
+                            const errMsg = 'خطا در حذف دائمی اثر؛ لطفاً اتصال اینترنت را بررسی کنید'
+                            showGradeBanner('err', errMsg)
+                            showToast('err', errMsg)
+                          }
                         }}
-                        className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-red-500/30 text-red-500 text-xs font-bold hover:bg-red-500/10"
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-red-500/35 text-red-600 dark:text-red-400 text-xs font-extrabold hover:bg-red-500/10"
                       >
-                        <Archive className="w-3.5 h-3.5" />
-                        <span>آرشیو / حذف</span>
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>حذف دائمی</span>
                       </button>
                     </div>
                   </div>
@@ -1881,9 +1944,13 @@ export function TeacherPanel({
                         type="button"
                         onClick={async () => {
                           if (!confirm(`تکلیف «${a.title}» حذف شود؟`)) return
-                          await deleteAssignment(a.id)
-                          await onRefresh()
-                          showToast('ok', 'تکلیف حذف شد.')
+                          try {
+                            await deleteAssignment(a.id, a.reference_image_url)
+                            await onRefresh()
+                            showToast('ok', 'تکلیف حذف شد.')
+                          } catch {
+                            showToast('err', 'خطا در حذف تکلیف؛ لطفاً اتصال اینترنت را بررسی کنید')
+                          }
                         }}
                         className="p-2 rounded-xl border border-red-500/30 text-red-500 hover:bg-red-500/10"
                         title="حذف تکلیف"

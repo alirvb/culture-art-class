@@ -98,14 +98,41 @@ function safeStorageFileName(fileName: string): string {
 
 function extractArtworkStoragePath(publicUrl: string | null | undefined): string | null {
   if (!publicUrl) return null
-  const marker = '/storage/v1/object/public/artwork/'
-  const idx = publicUrl.indexOf(marker)
-  if (idx === -1) return null
-  const rawPath = publicUrl.slice(idx + marker.length).split('?')[0]
+  const trimmed = publicUrl.trim()
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return null
+
+  const match = /\/storage\/v1\/object\/(?:(?:public|sign|authenticated)\/)?artwork\/([^?#]+)/.exec(trimmed)
+  if (match?.[1]) {
+    try {
+      return decodeURIComponent(match[1])
+    } catch {
+      return match[1]
+    }
+  }
+
+  // Handle bare relative storage paths if ever stored directly, while ignoring external URLs
+  if (!/^https?:\/\//i.test(trimmed) && !trimmed.startsWith('/')) {
+    return trimmed.split('?')[0]
+  }
+  return null
+}
+
+async function removeArtworkFromStorage(
+  fileUrl: string | null | undefined,
+  contextLabel = 'storage cleanup'
+): Promise<void> {
+  if (!SUPABASE_CONFIGURED || !supabase) return
+  const path = extractArtworkStoragePath(fileUrl)
+  if (!path) return
   try {
-    return decodeURIComponent(rawPath)
-  } catch {
-    return rawPath
+    const { error } = await supabase.storage.from('artwork').remove([path])
+    if (error) {
+      console.warn(
+        `[artwork storage] Failed to delete "${path}" during ${contextLabel}: ${error.message}`
+      )
+    }
+  } catch (err) {
+    console.warn(`[artwork storage] Unexpected error deleting "${path}" during ${contextLabel}:`, err)
   }
 }
 
@@ -573,7 +600,11 @@ export async function createAssignment(input: {
   return row
 }
 
-export async function updateAssignment(id: string, patch: Partial<Assignment>): Promise<Assignment> {
+export async function updateAssignment(
+  id: string,
+  patch: Partial<Assignment>,
+  previousReferenceImageUrl?: string
+): Promise<Assignment> {
   if (SUPABASE_CONFIGURED && supabase) {
     const { data, error } = await supabase
       .from('assignments')
@@ -590,6 +621,14 @@ export async function updateAssignment(id: string, patch: Partial<Assignment>): 
       .select()
       .single()
     if (error) throw new Error(error.message)
+
+    if (
+      previousReferenceImageUrl &&
+      patch.reference_image_url !== undefined &&
+      previousReferenceImageUrl !== patch.reference_image_url
+    ) {
+      await removeArtworkFromStorage(previousReferenceImageUrl, 'assignment reference replace')
+    }
     return data as Assignment
   }
 
@@ -605,10 +644,20 @@ export async function updateAssignment(id: string, patch: Partial<Assignment>): 
   return updated
 }
 
-export async function deleteAssignment(id: string): Promise<void> {
+export async function deleteAssignment(id: string, referenceImageUrl?: string): Promise<void> {
   if (SUPABASE_CONFIGURED && supabase) {
+    let urlToDelete = referenceImageUrl
+    if (urlToDelete === undefined) {
+      const { data } = await supabase
+        .from('assignments')
+        .select('reference_image_url')
+        .eq('id', id)
+        .maybeSingle()
+      urlToDelete = (data as { reference_image_url?: string } | null)?.reference_image_url
+    }
     const { error } = await supabase.from('assignments').delete().eq('id', id)
     if (error) throw new Error(error.message)
+    await removeArtworkFromStorage(urlToDelete, 'assignment delete')
     return
   }
   LS.set('assignments', LS.get<Assignment[]>('assignments', []).filter((a) => a.id !== id))
@@ -728,6 +777,16 @@ export async function replaceSubmissionArtwork(input: {
   let newFileUrl = ''
 
   if (SUPABASE_CONFIGURED && supabase) {
+    let oldFileUrl = input.oldFileUrl
+    if (!oldFileUrl) {
+      const { data: existingSub } = await supabase
+        .from('submissions')
+        .select('file_url')
+        .eq('tracking_code', code)
+        .maybeSingle()
+      oldFileUrl = (existingSub as { file_url?: string } | null)?.file_url
+    }
+
     const path = `${code}/${Date.now()}-${safeStorageFileName(input.file.name)}`
     const { error: uploadErr } = await supabase.storage.from('artwork').upload(path, input.file)
     if (uploadErr) throw new Error('آپلود تصویر جدید ناموفق بود: ' + uploadErr.message)
@@ -743,7 +802,7 @@ export async function replaceSubmissionArtwork(input: {
 
     if (rpcErr || !data || !(data as { success?: boolean }).success) {
       // Roll back newly uploaded file if DB update failed
-      await supabase.storage.from('artwork').remove([path]).catch(() => {})
+      await removeArtworkFromStorage(path, 'student re-upload rollback')
       const errCode = (data as { error?: string } | null)?.error
       if (errCode === 'already_reviewed') {
         throw new Error('این اثر قبلاً توسط دبیر بررسی شده و قابل جایگزینی نیست.')
@@ -751,9 +810,9 @@ export async function replaceSubmissionArtwork(input: {
       throw new Error(rpcErr?.message || 'جایگزینی اثر ناموفق بود.')
     }
 
-    const oldPath = extractArtworkStoragePath(input.oldFileUrl)
+    const oldPath = extractArtworkStoragePath(oldFileUrl)
     if (oldPath && oldPath !== path) {
-      await supabase.storage.from('artwork').remove([oldPath]).catch(() => {})
+      await removeArtworkFromStorage(oldFileUrl, 'student pre-review re-upload cleanup')
     }
 
     const updated = (data as { submission: Submission }).submission
@@ -796,6 +855,33 @@ export async function updateSubmission(id: string, patch: Partial<Submission>): 
   LS.set(
     'submissions',
     LS.get<Submission[]>('submissions', []).map((s) => (s.id === id ? { ...s, ...patch } : s))
+  )
+}
+
+export async function deleteSubmissionPermanently(
+  sub: Pick<Submission, 'id' | 'file_url'>
+): Promise<void> {
+  if (SUPABASE_CONFIGURED && supabase) {
+    let urlToDelete = sub.file_url
+    if (!urlToDelete) {
+      const { data } = await supabase
+        .from('submissions')
+        .select('file_url')
+        .eq('id', sub.id)
+        .maybeSingle()
+      urlToDelete = (data as { file_url?: string } | null)?.file_url || ''
+    }
+
+    const { error } = await supabase.from('submissions').delete().eq('id', sub.id)
+    if (error) throw new Error(error.message)
+
+    await removeArtworkFromStorage(urlToDelete, 'permanent submission delete')
+    return
+  }
+
+  LS.set(
+    'submissions',
+    LS.get<Submission[]>('submissions', []).filter((s) => s.id !== sub.id)
   )
 }
 

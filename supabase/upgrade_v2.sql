@@ -76,10 +76,14 @@ create policy "public read rosters" on public.class_rosters for select using (tr
 drop policy if exists "public write rosters" on public.class_rosters;
 create policy "public write rosters" on public.class_rosters for all using (true);
 
--- 4. Storage update policy for clean artwork replacement
+-- 4. Storage update & delete policies for clean artwork replacement and permanent deletion
 drop policy if exists "public update artwork" on storage.objects;
 create policy "public update artwork" on storage.objects
   for update using (bucket_id = 'artwork') with check (bucket_id = 'artwork');
+
+drop policy if exists "public delete artwork" on storage.objects;
+create policy "public delete artwork" on storage.objects
+  for delete using (bucket_id = 'artwork');
 
 -- 5. Server-side teacher credentials & brute-force protection tables
 create table if not exists public.teacher_credentials (
