@@ -1,344 +1,507 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { SUPABASE_CONFIGURED, jalali } from './supabaseClient'
-import { checkTeacherPassword, createAssignment, deleteAssignment, loadAll, saveTexts, setTeacherPassword, submitHomework, trackByCode, updateSubmission, type LoadedData } from './store'
-import { DEFAULT_TEXTS, type Annotation, type Assignment, type Submission } from './types'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import {
+  GalleryHorizontalEnd,
+  Home,
+  Loader2,
+  Moon,
+  Palette,
+  Search,
+  ShieldCheck,
+  Sun,
+  Upload,
+} from 'lucide-react'
+import { SUPABASE_CONFIGURED } from './supabaseClient'
+import {
+  getRecentTrackingCodes,
+  loadAll,
+  removeRecentTrackingCode,
+  revokeTeacherSession,
+  saveRecentTrackingCode,
+  type LoadedData,
+} from './store'
+import { DEFAULT_TEXTS, type Assignment, type RecentTrackingItem, type SiteTexts } from './types'
+import { HomeView } from './components/HomeView'
+import { SubmitWizard } from './components/SubmitWizard'
+import { TrackView } from './components/TrackView'
+
+const GalleryWallView = lazy(() =>
+  import('./components/GalleryWallView').then((m) => ({ default: m.GalleryWallView }))
+)
+const TeacherPanel = lazy(() =>
+  import('./components/TeacherPanel').then((m) => ({ default: m.TeacherPanel }))
+)
 
 type Tab = 'home' | 'submit' | 'track' | 'wall' | 'teacher'
 
-const GRADES = [7, 8, 9]
-const CLASSES = ['الف', 'ب', 'ج']
+const SESSION_KEY = 'art-studio-teacher-session'
+const INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000
 
-function copyText(t: string) {
-  if (navigator.clipboard) navigator.clipboard.writeText(t).catch(() => { /* fallback below */ })
-  const el = document.createElement('textarea')
-  el.value = t; document.body.appendChild(el); el.select()
-  try { document.execCommand('copy') } catch { /* ignore */ }
-  el.remove()
+type StoredTeacherSession = {
+  sessionToken: string
+  lastLoginAt: string | null
+  lastActivityAt: number
 }
 
-function AnnotatedImage({ sub, editable, onAdd }: { sub: Submission; editable?: boolean; onAdd?: (a: Annotation) => void }) {
-  const [note, setNote] = useState('')
-  const [pending, setPending] = useState<{ x: number; y: number } | null>(null)
-  const isImg = sub.file_mime.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(sub.file_url)
-  if (!sub.file_url || !isImg) return <p className="muted">فایلی برای نمایش نیست — {sub.file_name || 'بدون فایل'}</p>
-  const click = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!editable || !onAdd) return
-    const r = e.currentTarget.getBoundingClientRect()
-    setPending({ x: Math.round(((e.clientX - r.left) / r.width) * 100), y: Math.round(((e.clientY - r.top) / r.height) * 100) })
+function readStoredTeacherSession(): StoredTeacherSession | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as StoredTeacherSession
+    if (!parsed || typeof parsed.lastActivityAt !== 'number') return null
+    if (Date.now() - parsed.lastActivityAt >= INACTIVITY_TIMEOUT_MS) {
+      sessionStorage.removeItem(SESSION_KEY)
+      return null
+    }
+    return parsed
+  } catch {
+    return null
   }
-  return (
-    <div>
-      <div className="annot" onClick={click}>
-        <img src={sub.file_url} alt={sub.assignment_title} />
-        {sub.annotations.map((a, i) => (
-          <span key={a.id} className="pin" style={{ left: `${a.x}%`, top: `${a.y}%` }} title={a.note}>{i + 1}</span>
-        ))}
-      </div>
-      {editable && pending && (
-        <div style={{ marginTop: 8 }}>
-          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="یادداشت برای این قسمت، مثلاً: اینجا ترکیب رنگ ضعیف است" />
-          <button className="btn primary" style={{ marginTop: 8 }} onClick={() => { if (!note.trim()) return; onAdd?.({ id: crypto.randomUUID(), x: pending.x, y: pending.y, note: note.trim() }); setNote(''); setPending(null) }}>ثبت نشانه</button>
-        </div>
-      )}
-      {editable && <p className="muted">برای نشانه‌گذاری، روی هر قسمت از عکس بزنید.</p>}
-      {sub.annotations.length > 0 && (
-        <ol>{sub.annotations.map((a, i) => <li key={a.id}><b>{i + 1}.</b> {a.note}</li>)}</ol>
-      )}
-    </div>
-  )
 }
 
 export default function App() {
-  const [theme, setTheme] = useState(() => localStorage.getItem('art-full-theme') || 'light')
-  const [tab, setTab] = useState<Tab>('home')
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem('art-full-theme')
+    return saved === 'dark' ? 'dark' : 'light'
+  })
+
+  const initialUrlCode = useMemo(() => {
+    if (typeof window === 'undefined') return ''
+    const c = new URLSearchParams(window.location.search).get('code')
+    return c ? c.trim().toUpperCase() : ''
+  }, [])
+
+  const [tab, setTab] = useState<Tab>(() => (initialUrlCode ? 'track' : 'home'))
   const [data, setData] = useState<LoadedData | null>(null)
   const [loading, setLoading] = useState(true)
-  const [msg, setMsg] = useState('')
+  const [globalNotice, setGlobalNotice] = useState('')
+  const [texts, setTexts] = useState<SiteTexts>(DEFAULT_TEXTS)
 
-  // submit form
-  const [grade, setGrade] = useState(7)
-  const [className, setClassName] = useState('الف')
-  const [name, setName] = useState('')
-  const [assignmentId, setAssignmentId] = useState('')
-  const [desc, setDesc] = useState('')
-  const fileRef = useRef<HTMLInputElement>(null)
-  const [tracking, setTracking] = useState('')
+  // Pre-selected assignment for guided submission
+  const [preselectedGrade, setPreselectedGrade] = useState<number | undefined>(undefined)
+  const [preselectedAssignmentId, setPreselectedAssignmentId] = useState<string | undefined>(undefined)
 
-  // track
-  const [trackCode, setTrackCode] = useState('')
-  const [tracked, setTracked] = useState<Submission | null>(null)
+  // Tracking state
+  const [trackCode, setTrackCode] = useState<string>(initialUrlCode)
+  const [recentCodes, setRecentCodes] = useState<RecentTrackingItem[]>(() => getRecentTrackingCodes())
 
-  // teacher
-  const [teacherAuthed, setTeacherAuthed] = useState(false)
-  const [pw, setPw] = useState('')
-  const [pw2, setPw2] = useState('')
-  const [teacherTab, setTeacherTab] = useState<'subs' | 'assign' | 'texts'>('subs')
-  const [fGrade, setFGrade] = useState('all')
-  const [fClass, setFClass] = useState('all')
-  const [fAssign, setFAssign] = useState('all')
-  const [fStatus, setFStatus] = useState('all')
-  const [search, setSearch] = useState('')
-  const [selected, setSelected] = useState<Submission | null>(null)
-  const [score, setScore] = useState('')
-  const [feedback, setFeedback] = useState('')
-  const [newTitle, setNewTitle] = useState('')
-  const [newDesc, setNewDesc] = useState('')
-  const [newGrade, setNewGrade] = useState(7)
-  const [newDeadline, setNewDeadline] = useState('')
-  const [texts, setTexts] = useState(DEFAULT_TEXTS)
+  // Teacher Session State (sessionStorage + 30m inactivity timeout)
+  const initialSession = useMemo(() => readStoredTeacherSession(), [])
+  const [teacherAuthed, setTeacherAuthed] = useState<boolean>(Boolean(initialSession))
+  const [teacherSessionToken, setTeacherSessionToken] = useState<string>(
+    initialSession?.sessionToken || ''
+  )
+  const [teacherLastLoginAt, setTeacherLastLoginAt] = useState<string | null>(
+    initialSession?.lastLoginAt ?? null
+  )
+  const lastActivityRef = useRef<number>(initialSession?.lastActivityAt || Date.now())
 
-  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('art-full-theme', theme) }, [theme])
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('art-full-theme', theme)
+  }, [theme])
 
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     setLoading(true)
-    try { const d = await loadAll(); setData(d); setTexts(d.texts) } catch (e: any) { setMsg('خطا در بارگذاری: ' + (e?.message || e)) }
-    setLoading(false)
+    try {
+      const d = await loadAll()
+      setData(d)
+      setTexts(d.texts)
+    } catch (e: unknown) {
+      setGlobalNotice('خطا در بارگذاری اطلاعات: ' + (e instanceof Error ? e.message : String(e)))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void refresh()
+  }, [refresh])
+
+  const lockTeacherPanel = useCallback(
+    (reason?: string) => {
+      const tokenToRevoke = teacherSessionToken
+      setTeacherAuthed(false)
+      setTeacherSessionToken('')
+      try {
+        sessionStorage.removeItem(SESSION_KEY)
+      } catch {
+        /* ignore */
+      }
+      if (tokenToRevoke) {
+        void revokeTeacherSession(tokenToRevoke)
+      }
+      if (reason) setGlobalNotice(reason)
+    },
+    [teacherSessionToken]
+  )
+
+  // Track activity and enforce 30-minute inactivity timeout while teacher panel is unlocked
+  useEffect(() => {
+    if (!teacherAuthed) return
+
+    const syncActivity = () => {
+      const now = Date.now()
+      if (now - lastActivityRef.current < 5000) return
+      lastActivityRef.current = now
+      try {
+        sessionStorage.setItem(
+          SESSION_KEY,
+          JSON.stringify({
+            sessionToken: teacherSessionToken,
+            lastLoginAt: teacherLastLoginAt,
+            lastActivityAt: now,
+          } satisfies StoredTeacherSession)
+        )
+      } catch {
+        /* ignore */
+      }
+    }
+
+    const events = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const
+    events.forEach((ev) => window.addEventListener(ev, syncActivity, { passive: true }))
+
+    const checkInterval = window.setInterval(() => {
+      if (Date.now() - lastActivityRef.current >= INACTIVITY_TIMEOUT_MS) {
+        lockTeacherPanel('نشست پنل دبیر به دلیل ۳۰ دقیقه عدم فعالیت به‌صورت خودکار قفل شد.')
+      }
+    }, 10000)
+
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, syncActivity))
+      window.clearInterval(checkInterval)
+    }
+  }, [teacherAuthed, teacherSessionToken, teacherLastLoginAt, lockTeacherPanel])
+
+  const handleTeacherLoginSuccess = (info: {
+    sessionToken: string
+    lastLoginAt: string | null
+  }) => {
+    const now = Date.now()
+    lastActivityRef.current = now
+    setTeacherAuthed(true)
+    setTeacherSessionToken(info.sessionToken)
+    setTeacherLastLoginAt(info.lastLoginAt)
+    setGlobalNotice('')
+    try {
+      sessionStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify({
+          sessionToken: info.sessionToken,
+          lastLoginAt: info.lastLoginAt,
+          lastActivityAt: now,
+        } satisfies StoredTeacherSession)
+      )
+    } catch {
+      /* ignore */
+    }
+    void refresh()
   }
-  useEffect(() => { refresh() }, [])
 
   const t = (k: string) => texts[k] || DEFAULT_TEXTS[k] || k
   const assignments = data?.assignments ?? []
   const submissions = data?.submissions ?? []
-  const filtered = useMemo(() => submissions.filter((s) => !s.archived)
-    .filter((s) => fGrade === 'all' || s.grade === Number(fGrade))
-    .filter((s) => fClass === 'all' || s.class_name === fClass)
-    .filter((s) => fAssign === 'all' || s.assignment_id === fAssign)
-    .filter((s) => fStatus === 'all' || s.status === fStatus)
-    .filter((s) => !search || s.student_name.includes(search) || s.tracking_code.includes(search.toUpperCase())),
-    [submissions, fGrade, fClass, fAssign, fStatus, search])
-  const featured = submissions.filter((s) => s.featured && !s.archived)
-  const stats = useMemo(() => ({
-    total: submissions.filter((s) => !s.archived).length,
-    unreviewed: submissions.filter((s) => s.status === 'بررسی نشده' && !s.archived).length,
-    graded: submissions.filter((s) => s.status === 'نمره داده شده' && !s.archived).length,
-  }), [submissions])
+  const rosters = data?.rosters ?? []
+  const featured = useMemo(
+    () => submissions.filter((s) => s.featured && !s.archived),
+    [submissions]
+  )
 
-  const doSubmit = async () => {
-    const file = fileRef.current?.files?.[0]
-    if (!name.trim()) return setMsg('نام دانش‌آموز را وارد کنید.')
-    if (!assignmentId) return setMsg('تکلیف را انتخاب کنید.')
-    if (!file) return setMsg('لطفاً یک فایل عکس یا PDF انتخاب کنید.')
-    const a = assignments.find((x) => x.id === assignmentId)
-    try {
-      const code = await submitHomework({ student_name: name.trim(), grade, class_name: className, assignment_id: assignmentId, assignment_title: a?.title || '', description: desc, file })
-      setTracking(code); setMsg(''); await refresh()
-    } catch (e: any) { setMsg(e?.message || 'ارسال ناموفق بود') }
+  const handleStartSubmit = (assignment?: Assignment) => {
+    if (assignment) {
+      setPreselectedGrade(assignment.grade)
+      setPreselectedAssignmentId(assignment.id)
+    } else {
+      setPreselectedGrade(undefined)
+      setPreselectedAssignmentId(undefined)
+    }
+    setTab('submit')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const openSelected = (s: Submission) => { setSelected(s); setScore(s.score == null ? '' : String(s.score)); setFeedback(s.feedback || '') }
-
-  const saveGrade = async () => {
-    if (!selected) return
-    await updateSubmission(selected.id, { score: score === '' ? null : Number(score), feedback, status: 'نمره داده شده' })
-    setMsg('نمره ثبت شد.'); await refresh(); setSelected({ ...selected, score: score === '' ? null : Number(score), feedback, status: 'نمره داده شده' })
-  }
+  const navItems: Array<{ id: Tab; label: string; icon: typeof Home; mobile: boolean }> = [
+    { id: 'home', label: 'خانه', icon: Home, mobile: false },
+    { id: 'submit', label: 'ارسال تکلیف', icon: Upload, mobile: true },
+    { id: 'track', label: 'پیگیری اثر', icon: Search, mobile: true },
+    { id: 'wall', label: 'دیوار آثار منتخب', icon: GalleryHorizontalEnd, mobile: true },
+    { id: 'teacher', label: 'پنل دبیر', icon: ShieldCheck, mobile: true },
+  ]
 
   return (
-    <div className="app">
-      <header className="top">
-        <div className="logo">🎨</div>
-        <div><h1>{t('site_title')}</h1><div className="sub">{t('site_subtitle')}</div></div>
-        <div className="spacer" />
-        <button className="btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? '☀️ روشن' : '🌙 تاریک'}</button>
+    <div className="min-h-screen flex flex-col">
+      {/* Desktop & Mobile Top Header */}
+      <header className="sticky top-0 z-40 backdrop-blur-md bg-[var(--bg)]/88 border-b border-[var(--border)]">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+          {/* Studio Brand (clickable to return Home) */}
+          <button
+            type="button"
+            onClick={() => setTab('home')}
+            className="flex items-center gap-3 text-right group"
+          >
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[var(--coral)] to-[var(--violet)] text-white grid place-items-center shadow-md shadow-orange-500/20 group-hover:scale-105 transition-transform shrink-0">
+              <Palette className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-base sm:text-lg font-black m-0 leading-tight">{t('site_title')}</h1>
+              <p className="text-[11px] sm:text-xs text-[var(--muted)] m-0">{t('site_subtitle')}</p>
+            </div>
+          </button>
+
+          {/* Desktop Navigation Pills */}
+          <nav className="hidden md:flex items-center gap-1.5 bg-[var(--surface)] border border-[var(--border)] p-1.5 rounded-full shadow-sm">
+            {navItems.map((item) => {
+              const Icon = item.icon
+              const active = tab === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-extrabold transition ${
+                    active
+                      ? 'bg-[var(--coral)] text-white shadow-sm'
+                      : 'text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-soft)]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{item.label}</span>
+                </button>
+              )
+            })}
+          </nav>
+
+          {/* Right Controls: Home shortcut on mobile + Theme Toggle */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTab('home')}
+              className={`md:hidden p-2.5 rounded-xl border transition ${
+                tab === 'home'
+                  ? 'bg-[var(--coral-soft)] border-[var(--coral)] text-[var(--coral)]'
+                  : 'bg-[var(--surface)] border-[var(--border-strong)] text-[var(--muted)]'
+              }`}
+              aria-label="صفحه خانه"
+            >
+              <Home className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[var(--surface)] border border-[var(--border-strong)] text-xs font-bold hover:border-[var(--coral)] transition"
+              title={theme === 'dark' ? 'تغییر به تم روشن گالری' : 'تغییر به تم استودیو تاریک'}
+            >
+              {theme === 'dark' ? (
+                <>
+                  <Sun className="w-4 h-4 text-amber-400" />
+                  <span className="hidden sm:inline">گالری روشن</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-4 h-4 text-[var(--violet)]" />
+                  <span className="hidden sm:inline">استودیو تاریک</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
       </header>
 
-      {!SUPABASE_CONFIGURED && (
-        <div className="warn">⚠️ اتصال به پایگاه داده مشترک (Supabase) تنظیم نشده است. در این حالت داده‌ها فقط در همین مرورگر ذخیره می‌شوند و دانش‌آموز و معلم در دستگاه‌های مختلف همدیگر را نمی‌بینند. برای نسخه واقعی، طبق README کلیدهای Supabase را در Environment Variables تنظیم کنید.</div>
-      )}
-      {msg && <div className="card" role="status">{msg}</div>}
+      {/* Main Content Container */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 pt-5 pb-28 md:pb-12 space-y-5">
+        {!SUPABASE_CONFIGURED && (
+          <div className="rounded-2xl p-4 bg-amber-500/12 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs sm:text-sm leading-relaxed">
+            <b>حالت پیش‌نمایش محلی:</b> متغیرهای اتصال Supabase تنظیم نشده‌اند؛ داده‌ها موقتاً در همین مرورگر ذخیره می‌شوند. برای همگام‌سازی بین گوشی دانش‌آموز و پنل دبیر، کلیدهای{' '}
+            <code dir="ltr" className="font-bold">VITE_SUPABASE_URL</code> و{' '}
+            <code dir="ltr" className="font-bold">VITE_SUPABASE_ANON_KEY</code> را در تنظیمات میزبان قرار دهید.
+          </div>
+        )}
 
-      <nav className="tabs">
-        <button className={tab === 'home' ? 'btn active' : 'btn'} onClick={() => setTab('home')}>خانه</button>
-        <button className={tab === 'submit' ? 'btn active' : 'btn'} onClick={() => setTab('submit')}>ارسال تکلیف</button>
-        <button className={tab === 'track' ? 'btn active' : 'btn'} onClick={() => setTab('track')}>پیگیری</button>
-        <button className={tab === 'wall' ? 'btn active' : 'btn'} onClick={() => setTab('wall')}>دیوار آثار زیبا</button>
-        <button className={tab === 'teacher' ? 'btn active' : 'btn'} onClick={() => setTab('teacher')}>پنل معلم</button>
+        {globalNotice && (
+          <div
+            role="status"
+            className="rounded-2xl p-3.5 bg-[var(--cobalt-soft)] border border-[var(--cobalt)]/30 text-[var(--cobalt)] text-xs sm:text-sm font-bold flex items-center justify-between gap-2"
+          >
+            <span>{globalNotice}</span>
+            <button
+              type="button"
+              onClick={() => setGlobalNotice('')}
+              className="text-xs underline shrink-0"
+            >
+              بستن
+            </button>
+          </div>
+        )}
+
+        <AnimatePresence mode="wait">
+          {tab === 'home' && (
+            <motion.div
+              key="tab-home"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+            >
+              <HomeView
+                assignments={assignments}
+                featuredCount={featured.length}
+                loading={loading}
+                t={t}
+                onStartSubmit={handleStartSubmit}
+                onOpenWall={() => setTab('wall')}
+                onOpenTrack={() => setTab('track')}
+              />
+            </motion.div>
+          )}
+
+          {tab === 'submit' && (
+            <motion.div
+              key="tab-submit"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+            >
+              <SubmitWizard
+                assignments={assignments}
+                rosters={rosters}
+                initialGrade={preselectedGrade}
+                initialAssignmentId={preselectedAssignmentId}
+                siteTitle={t('site_title')}
+                t={t}
+                onSuccessRecord={(item) => setRecentCodes(saveRecentTrackingCode(item))}
+                onGoTrack={(code) => {
+                  setTrackCode(code)
+                  setTab('track')
+                }}
+                onSubmittedRefresh={refresh}
+              />
+            </motion.div>
+          )}
+
+          {tab === 'track' && (
+            <motion.div
+              key="tab-track"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+            >
+              <TrackView
+                initialCode={trackCode}
+                recentCodes={recentCodes}
+                siteTitle={t('site_title')}
+                t={t}
+                onSelectRecent={(code) => setTrackCode(code)}
+                onRemoveRecent={(code) => setRecentCodes(removeRecentTrackingCode(code))}
+                onUpdatedRefresh={refresh}
+              />
+            </motion.div>
+          )}
+
+          {tab === 'wall' && (
+            <motion.div
+              key="tab-wall"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+            >
+              <Suspense
+                fallback={
+                  <div className="studio-card p-10 flex items-center justify-center gap-2 text-sm text-[var(--muted)]">
+                    <Loader2 className="w-5 h-5 animate-spin text-[var(--violet)]" />
+                    <span>در حال بارگذاری دیوار آثار منتخب…</span>
+                  </div>
+                }
+              >
+                <GalleryWallView featured={featured} assignments={assignments} t={t} />
+              </Suspense>
+            </motion.div>
+          )}
+
+          {tab === 'teacher' && (
+            <motion.div
+              key="tab-teacher"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2 }}
+            >
+              <Suspense
+                fallback={
+                  <div className="studio-card p-10 flex items-center justify-center gap-2 text-sm text-[var(--muted)]">
+                    <Loader2 className="w-5 h-5 animate-spin text-[var(--coral)]" />
+                    <span>در حال بارگذاری پنل دبیر…</span>
+                  </div>
+                }
+              >
+                <TeacherPanel
+                  authed={teacherAuthed}
+                  sessionToken={teacherSessionToken}
+                  lastLoginAt={teacherLastLoginAt ?? data?.authStatus.last_login_at ?? null}
+                  authStatus={
+                    data?.authStatus ?? {
+                      has_password: false,
+                      has_recovery_code: false,
+                      locked_until: null,
+                      attempts_remaining: 4,
+                      last_login_at: null,
+                    }
+                  }
+                  migrationNeeded={Boolean(data?.migrationNeeded)}
+                  assignments={assignments}
+                  submissions={submissions}
+                  rosters={rosters}
+                  texts={texts}
+                  onTextsChange={setTexts}
+                  onLoginSuccess={handleTeacherLoginSuccess}
+                  onImmediateLock={() => lockTeacherPanel('پنل دبیر با موفقیت قفل شد.')}
+                  onRefresh={refresh}
+                />
+              </Suspense>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </main>
+
+      {/* Footer */}
+      <footer className="hidden md:block border-t border-[var(--border)] py-6 text-center text-xs text-[var(--muted)]">
+        {t('footer_text')}
+      </footer>
+
+      {/* Mobile Thumb-Friendly Fixed Bottom Navigation Bar */}
+      <nav
+        aria-label="منوی سریع موبایل"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--surface)]/95 backdrop-blur-md border-t border-[var(--border-strong)] px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
+      >
+        <div className="grid grid-cols-4 gap-1">
+          {navItems
+            .filter((item) => item.mobile)
+            .map((item) => {
+              const Icon = item.icon
+              const active = tab === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setTab(item.id)
+                    window.scrollTo({ top: 0, behavior: 'smooth' })
+                  }}
+                  className={`flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-2xl text-[11px] font-extrabold transition ${
+                    active
+                      ? 'bg-[var(--coral-soft)] text-[var(--coral)]'
+                      : 'text-[var(--muted)]'
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />
+                  <span className="truncate max-w-full">{item.label}</span>
+                </button>
+              )
+            })}
+        </div>
       </nav>
-
-      {tab === 'home' && (
-        <div>
-          <section className="hero">
-            <img src="https://images.unsplash.com/photo-1513364776144-60967b0f800f?w=1200&q=80" alt="" />
-            <div className="shade" />
-            <div className="inner">
-              <h2>{t('home_title')}</h2>
-              <p>{t('home_guide')}</p>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button className="btn primary" onClick={() => setTab('submit')}>{t('home_submit_button')}</button>
-                <button className="btn" onClick={() => setTab('wall')}>{t('home_wall_button')}</button>
-              </div>
-            </div>
-          </section>
-          <h2>{t('assignments_title')}</h2>
-          {loading ? <p>در حال بارگذاری…</p> : assignments.length === 0 ? <p className="muted">هنوز تکلیفی ثبت نشده است. معلم از پنل معلم تکلیف می‌سازد.</p> : (
-            <div className="grid">{assignments.map((a: Assignment) => (
-              <div key={a.id} className="card"><b>{a.title}</b><p className="muted">پایه {a.grade === 7 ? 'هفتم' : a.grade === 8 ? 'هشتم' : 'نهم'} — مهلت: {jalali(a.deadline)}</p><p>{a.description}</p>
-                <button className="btn primary" onClick={() => { setAssignmentId(a.id); setGrade(a.grade); setTab('submit') }}>ارسال این تکلیف</button></div>
-            ))}</div>
-          )}
-        </div>
-      )}
-
-      {tab === 'submit' && (
-        <div className="card">
-          <h2>{t('submit_title')}</h2>
-          {tracking ? (
-            <div><p><b>{t('submit_success')}</b></p><p className="muted">{t('submit_success_hint')}</p>
-              <div className="codebox">{tracking}</div>
-              <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-                <button className="btn gold" onClick={() => copyText(tracking)}>کپی کد</button>
-                <button className="btn primary" onClick={() => { setTrackCode(tracking); setTab('track') }}>پیگیری همین تکلیف</button>
-                <button className="btn" onClick={() => setTracking('')}>ارسال تکلیف دیگر</button>
-              </div></div>
-          ) : (
-            <div>
-              <label>پایه</label>
-              <select value={grade} onChange={(e) => setGrade(Number(e.target.value))}>{GRADES.map((g) => <option key={g} value={g}>{g === 7 ? 'هفتم' : g === 8 ? 'هشتم' : 'نهم'}</option>)}</select>
-              <label>کلاس</label>
-              <select value={className} onChange={(e) => setClassName(e.target.value)}>{CLASSES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
-              <label>نام و نام خانوادگی دانش‌آموز</label>
-              <input value={name} onChange={(e) => setName(e.target.value)} />
-              <label>تکلیف</label>
-              <select value={assignmentId} onChange={(e) => setAssignmentId(e.target.value)}>
-                <option value="">— انتخاب کنید —</option>
-                {assignments.filter((a) => a.grade === grade).map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
-              </select>
-              <label>عکس یا فایل PDF اثر</label>
-              <input type="file" ref={fileRef} accept="image/*,.pdf" />
-              <label>توضیح برای معلم (خصوصی — در دیوار آثار نشان داده نمی‌شود)</label>
-              <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} />
-              <button className="btn primary" style={{ marginTop: 14 }} onClick={doSubmit}>ارسال تکلیف</button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {tab === 'track' && (
-        <div className="card">
-          <h2>{t('track_title')}</h2><p className="muted">{t('track_hint')}</p>
-          <div style={{ display: 'flex', gap: 8 }}><input value={trackCode} onChange={(e) => setTrackCode(e.target.value)} placeholder="مثلاً 69XLSA" /><button className="btn primary" onClick={async () => setTracked(await trackByCode(trackCode))}>جستجو</button></div>
-          {tracked && (
-            <div style={{ marginTop: 16 }}>
-              <p><b>{tracked.student_name}</b> — {tracked.assignment_title} — وضعیت: {tracked.status}</p>
-              {tracked.score != null && <p>نمره: <b>{tracked.score} از ۲۰</b></p>}
-              {tracked.feedback && <p>نظر معلم: {tracked.feedback}</p>}
-              <AnnotatedImage sub={tracked} />
-            </div>
-          )}
-        </div>
-      )}
-
-      {tab === 'wall' && (
-        <div>
-          <h2>{t('wall_title')}</h2><p className="muted">{t('wall_text')}</p>
-          {featured.length === 0 ? <p className="muted">هنوز اثری در دیوار نیست. آثار تاییدشده معلم اینجا نمایش داده می‌شوند.</p> : (
-            <div className="grid">{featured.map((s) => (
-              <div key={s.id} className="card">
-                {s.file_url && (s.file_mime.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(s.file_url)) ? <img className="art" src={s.file_url} alt={s.assignment_title} /> : <p>{s.file_name}</p>}
-                <p><span className="badge">★ اثر منتخب</span></p>
-                <p><b>{s.student_name}</b> — پایه {s.grade}، کلاس {s.class_name}</p>
-                <p className="muted">{s.assignment_title} — {jalali(s.created_at)}</p>
-              </div>
-            ))}</div>
-          )}
-        </div>
-      )}
-
-      {tab === 'teacher' && (
-        <div>
-          {!teacherAuthed ? (
-            <div className="card"><h2>پنل معلم</h2>
-              {data?.hasPassword ? (
-                <div><label>رمز پنل معلم</label><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} />
-                  <button className="btn primary" style={{ marginTop: 12 }} onClick={async () => { if (await checkTeacherPassword(pw)) { setTeacherAuthed(true); setMsg('') } else setMsg('رمز اشتباه است.') }}>ورود</button></div>
-              ) : (
-                <div><p className="muted">برای اولین بار، یک رمز برای پنل معلم تعیین کنید. این رمز به‌صورت هش‌شده در پایگاه داده مشترک ذخیره می‌شود.</p>
-                  <label>رمز جدید</label><input type="password" value={pw} onChange={(e) => setPw(e.target.value)} />
-                  <label>تکرار رمز</label><input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
-                  <button className="btn primary" style={{ marginTop: 12 }} onClick={async () => { if (pw.length < 4) return setMsg('رمز حداقل ۴ کاراکتر باشد.'); if (pw !== pw2) return setMsg('تکرار رمز مطابقت ندارد.'); await setTeacherPassword(pw); setTeacherAuthed(true); await refresh() }}>تعیین رمز</button></div>
-              )}
-            </div>
-          ) : (
-            <div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-                <button className={teacherTab === 'subs' ? 'btn gold' : 'btn'} onClick={() => setTeacherTab('subs')}>ارسال‌ها</button>
-                <button className={teacherTab === 'assign' ? 'btn gold' : 'btn'} onClick={() => setTeacherTab('assign')}>تکالیف</button>
-                <button className={teacherTab === 'texts' ? 'btn gold' : 'btn'} onClick={() => setTeacherTab('texts')}>متن‌های سایت</button>
-                <button className="btn" onClick={() => { setTeacherAuthed(false); setPw('') }}>خروج</button>
-              </div>
-              <div className="grid" style={{ marginBottom: 16 }}>
-                <div className="stat">کل ارسال‌ها<b>{stats.total}</b></div>
-                <div className="stat">بررسی‌نشده<b>{stats.unreviewed}</b></div>
-                <div className="stat">نمره‌داده‌شده<b>{stats.graded}</b></div>
-              </div>
-
-              {teacherTab === 'subs' && (
-                <div>
-                  <div className="card">
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <select value={fGrade} onChange={(e) => setFGrade(e.target.value)} style={{ flex: 1 }}><option value="all">همه پایه‌ها</option>{GRADES.map((g) => <option key={g} value={g}>{g}</option>)}</select>
-                      <select value={fClass} onChange={(e) => setFClass(e.target.value)} style={{ flex: 1 }}><option value="all">همه کلاس‌ها</option>{CLASSES.map((c) => <option key={c} value={c}>{c}</option>)}</select>
-                      <select value={fAssign} onChange={(e) => setFAssign(e.target.value)} style={{ flex: 1 }}><option value="all">همه تکالیف</option>{assignments.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}</select>
-                      <select value={fStatus} onChange={(e) => setFStatus(e.target.value)} style={{ flex: 1 }}><option value="all">همه وضعیت‌ها</option><option>بررسی نشده</option><option>بررسی شده</option><option>نمره داده شده</option></select>
-                      <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="جستجو: نام یا کد پیگیری" style={{ flex: 2 }} />
-                    </div>
-                  </div>
-                  {filtered.length === 0 ? <p className="muted">ارسالی با این فیلتر نیست.</p> : (
-                    <table><thead><tr><th>دانش‌آموز</th><th>تکلیف</th><th>وضعیت</th><th></th></tr></thead><tbody>
-                      {filtered.map((s) => <tr key={s.id}><td>{s.student_name}<br /><span className="muted">پایه {s.grade}، کلاس {s.class_name} — {s.tracking_code}</span></td><td>{s.assignment_title}</td><td>{s.status}{s.score != null ? ` — ${s.score}/۲۰` : ''}{s.featured ? ' ★' : ''}</td><td><button className="btn" onClick={() => openSelected(s)}>باز کردن</button></td></tr>)}
-                    </tbody></table>
-                  )}
-                  {selected && (
-                    <div className="card" style={{ marginTop: 16 }}>
-                      <h3>{selected.student_name} — {selected.assignment_title}</h3>
-                      <p className="muted">کد: {selected.tracking_code} — {jalali(selected.created_at)}</p>
-                      <p><b>توضیح خصوصی دانش‌آموز (فقط معلم):</b> {selected.description || '—'}</p>
-                      <AnnotatedImage sub={selected} editable onAdd={async (a) => { const next = [...selected.annotations, a]; await updateSubmission(selected.id, { annotations: next }); setSelected({ ...selected, annotations: next }); await refresh() }} />
-                      {selected.file_url && <p><a href={selected.file_url} target="_blank" rel="noreferrer">دانلود فایل</a></p>}
-                      <label>نمره (۰ تا ۲۰)</label><input type="number" min={0} max={20} step={0.5} value={score} onChange={(e) => setScore(e.target.value)} />
-                      <label>بازخورد برای دانش‌آموز</label><textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} rows={3} />
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-                        <button className="btn primary" onClick={saveGrade}>ثبت نمره</button>
-                        <button className="btn" onClick={async () => { await updateSubmission(selected.id, { status: 'بررسی شده' }); await refresh(); setSelected({ ...selected, status: 'بررسی شده' }) }}>بررسی شده</button>
-                        <button className="btn gold" onClick={async () => { await updateSubmission(selected.id, { featured: !selected.featured }); await refresh(); setSelected({ ...selected, featured: !selected.featured }) }}>{selected.featured ? 'حذف از دیوار آثار' : 'نمایش در دیوار آثار زیبا'}</button>
-                        <button className="btn" onClick={async () => { await updateSubmission(selected.id, { archived: true }); await refresh(); setSelected(null) }}>آرشیو</button>
-                        <button className="btn danger" onClick={async () => { if (confirm('حذف شود؟')) { await updateSubmission(selected.id, { archived: true }); await refresh(); setSelected(null) } }}>حذف</button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {teacherTab === 'assign' && (
-                <div className="card"><h3>ساخت تکلیف جدید</h3>
-                  <p className="muted">توجه: فرم تکلیف فیلد کلاس ندارد؛ کلاس در فرم ارسال دانش‌آموز انتخاب می‌شود.</p>
-                  <label>عنوان تکلیف</label><input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
-                  <label>توضیحات</label><textarea value={newDesc} onChange={(e) => setNewDesc(e.target.value)} rows={3} />
-                  <label>پایه</label><select value={newGrade} onChange={(e) => setNewGrade(Number(e.target.value))}>{GRADES.map((g) => <option key={g} value={g}>{g}</option>)}</select>
-                  <label>مهلت تحویل</label><input type="date" value={newDeadline} onChange={(e) => setNewDeadline(e.target.value)} />
-                  <button className="btn primary" style={{ marginTop: 12 }} onClick={async () => { if (!newTitle.trim()) return setMsg('عنوان را وارد کنید.'); await createAssignment({ title: newTitle.trim(), description: newDesc, grade: newGrade, deadline: newDeadline }); setNewTitle(''); setNewDesc(''); setNewDeadline(''); await refresh() }}>ساخت تکلیف</button>
-                  <hr />
-                  {assignments.map((a) => <p key={a.id}>{a.title} — پایه {a.grade} — مهلت {jalali(a.deadline)} <button className="btn danger" onClick={async () => { await deleteAssignment(a.id); await refresh() }}>حذف</button></p>)}
-                </div>
-              )}
-
-              {teacherTab === 'texts' && (
-                <div className="card"><h3>متن‌های سایت</h3><p className="muted">همه متن‌های سایت را اینجا ویرایش کنید؛ بلافاصله در کل سایت نمایش داده می‌شوند.</p>
-                  {Object.keys(DEFAULT_TEXTS).map((k) => (
-                    <div key={k}><label>{k}</label><textarea value={texts[k] || ''} onChange={(e) => setTexts({ ...texts, [k]: e.target.value })} rows={2} /></div>
-                  ))}
-                  <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                    <button className="btn primary" onClick={async () => { await saveTexts(texts); await refresh(); setMsg('متن‌ها ذخیره شد.') }}>ذخیره متن‌ها</button>
-                    <button className="btn" onClick={() => setTexts(DEFAULT_TEXTS)}>بازگردانی به پیش‌فرض</button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      <footer>{t('footer_text')}</footer>
     </div>
   )
 }

@@ -19,11 +19,14 @@
 2. New project بسازید (نام: culture-art-class، رمز دیتابیس را نگه دارید).
 3. چند دقیقه صبر کنید تا پروژه آماده شود.
 
-## قدم ۲ — اجرای اسکیما
+## قدم ۲ — اجرای اسکیما و مهاجرت نسخه ۲
 1. در داشبورد Supabase: SQL Editor → New query
-2. محتوای فایل `supabase/schema.sql` را کپی و Run کنید.
-3. بعد محتوای فایل `supabase/storage.sql` را هم Run کنید.
-   یا در بخش Storage یک Bucket عمومی به نام `artwork` بسازید.
+2. اگر پروژه جدید می‌سازید، ابتدا محتوای `supabase/schema.sql` و سپس `supabase/storage.sql` را Run کنید.
+3. برای فعال‌سازی امکانات و امنیت نسخه ۲ (احراز هویت سمت سرور، محدودیت ۴ تلاش ناموفق، کد بازیابی اضطراری، نشان‌های هنری، قاب گالری و مدیریت کلاس‌ها)، محتوای فایل `supabase/upgrade_v2.sql` را Run کنید. (این اسکریپت کاملاً امن و غیرمخرب است و ۱۰۰٪ داده‌های قبلی را حفظ می‌کند.)
+
+## قدم ۵ — انتشار در Cloudflare Pages، Netlify یا Vercel
+- **Cloudflare Pages:** Build command: `npm run build` — Build output directory: `dist` (فایل `public/_redirects` برای مسیریابی SPA آماده شده است).
+- در Environment variables، دو متغیر `VITE_SUPABASE_URL` و `VITE_SUPABASE_ANON_KEY` را اضافه کنید.
 
 ## قدم ۳ — گرفتن کلیدها
 در Supabase: Settings → API

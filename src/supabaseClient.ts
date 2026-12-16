@@ -1,7 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { formatJalaliDate } from './utils/jalali'
 
-const url = (import.meta as any).env?.VITE_SUPABASE_URL as string | undefined
-const anonKey = (import.meta as any).env?.VITE_SUPABASE_ANON_KEY as string | undefined
+const url = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_SUPABASE_URL
+const anonKey = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_SUPABASE_ANON_KEY
 
 export const SUPABASE_CONFIGURED = Boolean(
   url && anonKey && !url.includes('your-project') && !anonKey.includes('your-anon')
@@ -19,14 +20,7 @@ export async function sha256Hex(text: string): Promise<string> {
     .join('')
 }
 
-export function jalali(dateStr: string | null | undefined): string {
-  if (!dateStr) return '—'
-  try {
-    return new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium' }).format(new Date(dateStr))
-  } catch {
-    return dateStr
-  }
-}
+export const jalali = formatJalaliDate
 
 export function makeTrackingCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
