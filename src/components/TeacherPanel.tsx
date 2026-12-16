@@ -150,10 +150,14 @@ export function TeacherPanel({
   // ---- Workspace Tabs & Messaging ----
   const [teacherTab, setTeacherTab] = useState<'subs' | 'assign' | 'rosters' | 'texts'>('subs')
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
 
   const showToast = (type: 'ok' | 'err', text: string) => {
     setToast({ type, text })
-    setTimeout(() => setToast((curr) => (curr?.text === text ? null : curr)), 3800)
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null)
+    }, 3500)
   }
 
   // ---- Submissions Filter & Review Queue ----
@@ -168,6 +172,34 @@ export function TeacherPanel({
   const [feedback, setFeedback] = useState('')
   const [artBadges, setArtBadges] = useState<string[]>([])
   const [savingGrade, setSavingGrade] = useState(false)
+  const [justSavedBtn, setJustSavedBtn] = useState<'save' | 'saveNext' | null>(null)
+  const [gradeBanner, setGradeBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const savedBtnTimerRef = useRef<number | null>(null)
+  const gradeBannerTimerRef = useRef<number | null>(null)
+
+  const showGradeBanner = (type: 'ok' | 'err', text: string) => {
+    setGradeBanner({ type, text })
+    if (gradeBannerTimerRef.current) window.clearTimeout(gradeBannerTimerRef.current)
+    gradeBannerTimerRef.current = window.setTimeout(() => {
+      setGradeBanner(null)
+    }, 3500)
+  }
+
+  const triggerSavedBtn = (which: 'save' | 'saveNext') => {
+    setJustSavedBtn(which)
+    if (savedBtnTimerRef.current) window.clearTimeout(savedBtnTimerRef.current)
+    savedBtnTimerRef.current = window.setTimeout(() => {
+      setJustSavedBtn(null)
+    }, 2000)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+      if (savedBtnTimerRef.current) window.clearTimeout(savedBtnTimerRef.current)
+      if (gradeBannerTimerRef.current) window.clearTimeout(gradeBannerTimerRef.current)
+    }
+  }, [])
 
   // Sequential Review Queue
   const [queueIds, setQueueIds] = useState<string[]>([])
@@ -278,11 +310,15 @@ export function TeacherPanel({
     if (fresh) setSelected(fresh)
   }, [activeSubs])
 
-  const openSubmission = (s: Submission) => {
+  const openSubmission = (s: Submission, keepFeedbackBanner = false) => {
     setSelected(s)
     setScore(s.score == null ? '' : String(s.score))
     setFeedback(s.feedback || '')
     setArtBadges(Array.isArray(s.art_badges) ? s.art_badges : [])
+    if (!keepFeedbackBanner) {
+      setGradeBanner(null)
+      setJustSavedBtn(null)
+    }
   }
 
   const startReviewQueue = () => {
@@ -304,11 +340,14 @@ export function TeacherPanel({
 
   const saveCurrentGrade = async (advanceNext = false) => {
     if (!selected) return
+    const savedStudentName = selected.student_name
     setSavingGrade(true)
     try {
       const parsedScore = score === '' ? null : Number(score)
       if (parsedScore !== null && (Number.isNaN(parsedScore) || parsedScore < 0 || parsedScore > 20)) {
-        showToast('err', 'نمره باید عددی بین ۰ تا ۲۰ باشد.')
+        const msg = 'نمره باید عددی بین ۰ تا ۲۰ باشد.'
+        showGradeBanner('err', msg)
+        showToast('err', msg)
         setSavingGrade(false)
         return
       }
@@ -322,26 +361,35 @@ export function TeacherPanel({
       await updateSubmission(selected.id, patch)
       await onRefresh()
 
+      triggerSavedBtn(advanceNext ? 'saveNext' : 'save')
+      const successMsg = `نمره و بازخورد برای ${savedStudentName} با موفقیت ثبت شد ✓`
+
       if (advanceNext && queueIds.length > 0) {
         const nextIdx = queueIndex + 1
         if (nextIdx < queueIds.length) {
           const nextSub = submissions.find((s) => s.id === queueIds[nextIdx])
           setQueueIndex(nextIdx)
           if (nextSub) {
-            openSubmission(nextSub)
-            showToast('ok', `ثبت شد! اثر ${toPersianDigits(nextIdx + 1)} از ${toPersianDigits(queueIds.length)} باز شد.`)
+            openSubmission(nextSub, true)
           }
+          showGradeBanner('ok', successMsg)
+          showToast('ok', successMsg)
         } else {
           setQueueIds([])
           setSelected({ ...selected, ...patch })
-          showToast('ok', 'تبریک! تمام آثار این صف بررسی و ثبت شدند.')
+          const doneMsg = `${successMsg} (تمام آثار صف بررسی شدند)`
+          showGradeBanner('ok', doneMsg)
+          showToast('ok', doneMsg)
         }
       } else {
         setSelected({ ...selected, ...patch })
-        showToast('ok', 'نمره، نشان‌ها و بازخورد با موفقیت ثبت شد.')
+        showGradeBanner('ok', successMsg)
+        showToast('ok', successMsg)
       }
-    } catch (e: unknown) {
-      showToast('err', e instanceof Error ? e.message : 'ثبت نمره ناموفق بود.')
+    } catch {
+      const errMsg = 'خطا در ثبت نمره؛ لطفاً اتصال اینترنت را بررسی کنید'
+      showGradeBanner('err', errMsg)
+      showToast('err', errMsg)
     } finally {
       setSavingGrade(false)
     }
@@ -926,23 +974,42 @@ export function TeacherPanel({
         </div>
       </div>
 
-      {/* Toast Notification */}
+      {/* Floating Toast Notification (always visible regardless of scroll) */}
       <AnimatePresence>
         {toast && (
           <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            className={`rounded-2xl p-3.5 text-xs sm:text-sm font-bold flex items-center justify-between gap-2 border ${
-              toast.type === 'ok'
-                ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/30 text-[var(--emerald)]'
-                : 'bg-red-500/12 border-red-500/30 text-red-600 dark:text-red-300'
-            }`}
+            initial={{ opacity: 0, y: -16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -16, scale: 0.96 }}
+            transition={{ duration: 0.22 }}
+            role="status"
+            aria-live="polite"
+            className="fixed top-20 inset-x-4 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-50 sm:w-full sm:max-w-lg pointer-events-none"
           >
-            <span>{toast.text}</span>
-            <button type="button" onClick={() => setToast(null)}>
-              <X className="w-4 h-4" />
-            </button>
+            <div
+              className={`pointer-events-auto rounded-2xl px-4 py-3.5 text-xs sm:text-sm font-extrabold flex items-center justify-between gap-3 border shadow-xl backdrop-blur-md ${
+                toast.type === 'ok'
+                  ? 'bg-emerald-600 text-white border-emerald-400/50'
+                  : 'bg-red-600 text-white border-red-400/50'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {toast.type === 'ok' ? (
+                  <CheckCircle2 className="w-5 h-5 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-5 h-5 shrink-0" />
+                )}
+                <span>{toast.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                className="p-1 rounded-lg hover:bg-white/15 transition shrink-0"
+                aria-label="بستن اعلان"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1340,6 +1407,36 @@ export function TeacherPanel({
                     />
                   </div>
 
+                  {/* Inline Save Confirmation / Network Error Banner */}
+                  <AnimatePresence>
+                    {gradeBanner && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 6 }}
+                        transition={{ duration: 0.2 }}
+                        role="alert"
+                        className={`rounded-2xl p-3 text-xs sm:text-sm font-extrabold flex items-center justify-between gap-2 border ${
+                          gradeBanner.type === 'ok'
+                            ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
+                            : 'bg-red-500/12 border-red-500/40 text-red-600 dark:text-red-300'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          {gradeBanner.type === 'ok' ? (
+                            <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          ) : (
+                            <AlertTriangle className="w-4 h-4 shrink-0" />
+                          )}
+                          <span>{gradeBanner.text}</span>
+                        </div>
+                        <button type="button" onClick={() => setGradeBanner(null)}>
+                          <X className="w-4 h-4" />
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
                   {/* Primary Action Buttons */}
                   <div className="space-y-2 pt-2">
                     <div className="flex flex-wrap gap-2">
@@ -1348,11 +1445,19 @@ export function TeacherPanel({
                           type="button"
                           disabled={savingGrade}
                           onClick={() => void saveCurrentGrade(true)}
-                          className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[var(--coral)] text-white text-xs sm:text-sm font-extrabold hover:opacity-90 disabled:opacity-60 transition"
+                          className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-white text-xs sm:text-sm font-extrabold hover:opacity-95 disabled:opacity-60 transition ${
+                            justSavedBtn === 'saveNext' ? 'bg-emerald-600' : 'bg-[var(--coral)]'
+                          }`}
                         >
-                          <Save className="w-4 h-4" />
-                          <span>ذخیره و اثر بعدی</span>
-                          <ArrowLeft className="w-4 h-4" />
+                          {savingGrade ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : justSavedBtn === 'saveNext' ? (
+                            <CheckCircle2 className="w-4 h-4" />
+                          ) : (
+                            <Save className="w-4 h-4" />
+                          )}
+                          <span>{justSavedBtn === 'saveNext' ? 'ثبت شد ✓' : 'ذخیره و اثر بعدی'}</span>
+                          {justSavedBtn !== 'saveNext' && !savingGrade && <ArrowLeft className="w-4 h-4" />}
                         </button>
                       )}
 
@@ -1360,10 +1465,22 @@ export function TeacherPanel({
                         type="button"
                         disabled={savingGrade}
                         onClick={() => void saveCurrentGrade(false)}
-                        className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-[var(--emerald)] text-white text-xs sm:text-sm font-extrabold hover:opacity-90 disabled:opacity-60 transition"
+                        className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-white text-xs sm:text-sm font-extrabold hover:opacity-95 disabled:opacity-60 transition ${
+                          justSavedBtn === 'save' ? 'bg-emerald-600 shadow-lg shadow-emerald-500/25' : 'bg-[var(--emerald)]'
+                        }`}
                       >
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>ثبت نمره و بازخورد</span>
+                        {savingGrade ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4" />
+                        )}
+                        <span>
+                          {savingGrade
+                            ? 'در حال ثبت…'
+                            : justSavedBtn === 'save'
+                              ? 'ثبت شد ✓'
+                              : 'ذخیره نمره و بازخورد'}
+                        </span>
                       </button>
                     </div>
 
@@ -1371,13 +1488,21 @@ export function TeacherPanel({
                       <button
                         type="button"
                         onClick={async () => {
-                          await updateSubmission(selected.id, {
-                            status: 'بررسی شده',
-                            art_badges: artBadges,
-                            feedback,
-                          })
-                          await onRefresh()
-                          showToast('ok', 'وضعیت به «بررسی شده» تغییر کرد.')
+                          try {
+                            await updateSubmission(selected.id, {
+                              status: 'بررسی شده',
+                              art_badges: artBadges,
+                              feedback,
+                            })
+                            await onRefresh()
+                            const msg = `وضعیت اثر ${selected.student_name} به «بررسی شده» تغییر کرد ✓`
+                            showGradeBanner('ok', msg)
+                            showToast('ok', msg)
+                          } catch {
+                            const errMsg = 'خطا در ثبت نمره؛ لطفاً اتصال اینترنت را بررسی کنید'
+                            showGradeBanner('err', errMsg)
+                            showToast('err', errMsg)
+                          }
                         }}
                         className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-[var(--border-strong)] text-xs font-bold hover:border-[var(--cobalt)]"
                       >
@@ -1388,11 +1513,17 @@ export function TeacherPanel({
                       <button
                         type="button"
                         onClick={async () => {
-                          const nextVal = !selected.featured
-                          await updateSubmission(selected.id, { featured: nextVal })
-                          setSelected({ ...selected, featured: nextVal })
-                          await onRefresh()
-                          showToast('ok', nextVal ? 'به دیوار آثار منتخب اضافه شد ★' : 'از دیوار آثار برداشته شد.')
+                          try {
+                            const nextVal = !selected.featured
+                            await updateSubmission(selected.id, { featured: nextVal })
+                            setSelected({ ...selected, featured: nextVal })
+                            await onRefresh()
+                            showToast('ok', nextVal ? 'به دیوار آثار منتخب اضافه شد ★' : 'از دیوار آثار برداشته شد.')
+                          } catch {
+                            const errMsg = 'خطا در ثبت تغییرات؛ لطفاً اتصال اینترنت را بررسی کنید'
+                            showGradeBanner('err', errMsg)
+                            showToast('err', errMsg)
+                          }
                         }}
                         className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-extrabold transition ${
                           selected.featured
