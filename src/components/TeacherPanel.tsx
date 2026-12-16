@@ -564,7 +564,7 @@ export function TeacherPanel({
     return (
       <div className="max-w-md mx-auto space-y-4">
         {migrationNeeded && (
-          <div className="rounded-2xl p-4 bg-amber-500/12 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs leading-relaxed flex items-start gap-2.5">
+          <div className="rounded-2xl p-4 bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs leading-relaxed flex items-start gap-2.5">
             <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
             <div>
               <b>نیاز به اجرای فایل مهاجرت پایگاه داده:</b> برای فعال‌شدن قفل ضدنفوذ، کلاس‌ها و فیلدهای جدید، محتوای فایل{' '}
@@ -588,7 +588,7 @@ export function TeacherPanel({
 
           {/* Lockout Countdown Banner */}
           {lockSecondsLeft > 0 && (
-            <div className="rounded-2xl p-4 bg-red-500/12 border border-red-500/30 text-center space-y-1.5">
+            <div className="rounded-2xl p-4 bg-red-500/15 border border-red-500/30 text-center space-y-1.5">
               <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-red-600 dark:text-red-300">
                 <ShieldAlert className="w-4 h-4" />
                 <span>قفل امنیتی موقت فعال است</span>
@@ -908,7 +908,7 @@ export function TeacherPanel({
   return (
     <div className="space-y-5">
       {migrationNeeded && (
-        <div className="rounded-2xl p-4 bg-amber-500/12 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs leading-relaxed flex items-start gap-2.5">
+        <div className="rounded-2xl p-4 bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs leading-relaxed flex items-start gap-2.5">
           <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
           <div>
             برای فعال شدن کامل امکانات نسخه جدید (تغییر رمز، کد بازیابی اضطراری و مدیریت کلاس‌ها)، فایل{' '}
@@ -978,20 +978,20 @@ export function TeacherPanel({
       {/* Viewport-Fixed Floating Toast Portal (always pinned over visible viewport) */}
       {typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[100] w-[min(92vw,540px)] pointer-events-none">
+          <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-[100] w-[min(92vw,540px)] pointer-events-none">
             <AnimatePresence>
               {toast && (
                 <motion.div
                   initial={{ opacity: 0, y: 20, scale: 0.96 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 20, scale: 0.96 }}
-                  transition={{ duration: 0.22 }}
+                  transition={{ duration: 0.16 }}
                   role="status"
                   aria-live="polite"
                   className={`pointer-events-auto rounded-2xl px-5 py-3.5 text-xs sm:text-sm font-extrabold flex items-center justify-between gap-3 border shadow-2xl ${
                     toast.type === 'ok'
-                      ? 'bg-emerald-600 text-white border-emerald-300/45 shadow-emerald-950/35'
-                      : 'bg-red-600 text-white border-red-300/45 shadow-red-950/35'
+                      ? 'bg-emerald-600 text-white border-emerald-400/50 shadow-emerald-950/35'
+                      : 'bg-red-600 text-white border-red-400/50 shadow-red-950/35'
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
@@ -1021,9 +1021,9 @@ export function TeacherPanel({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           { label: 'کل آثار فعال', value: stats.total, color: 'text-[var(--text)]', bg: 'bg-[var(--surface)]' },
-          { label: 'در انتظار بررسی', value: stats.unreviewed, color: 'text-[var(--coral)]', bg: 'bg-[var(--coral-soft)]/50' },
-          { label: 'نمره‌داده‌شده', value: stats.graded, color: 'text-[var(--emerald)]', bg: 'bg-[var(--emerald-soft)]/50' },
-          { label: 'آثار منتخب دیوار', value: stats.featured, color: 'text-[var(--violet)]', bg: 'bg-[var(--violet-soft)]/50' },
+          { label: 'در انتظار بررسی', value: stats.unreviewed, color: 'text-[var(--coral)]', bg: 'bg-[var(--coral-soft)]' },
+          { label: 'نمره‌داده‌شده', value: stats.graded, color: 'text-[var(--emerald)]', bg: 'bg-[var(--emerald-soft)]' },
+          { label: 'آثار منتخب دیوار', value: stats.featured, color: 'text-[var(--violet)]', bg: 'bg-[var(--violet-soft)]' },
         ].map((st) => (
           <div key={st.label} className={`rounded-2xl p-4 border border-[var(--border)] shadow-sm ${st.bg}`}>
             <span className="text-xs font-bold text-[var(--muted)] block">{st.label}</span>
@@ -1141,7 +1141,7 @@ export function TeacherPanel({
 
           {/* Grading Workspace when an artwork is selected */}
           {selected && (
-            <div className="studio-card p-5 sm:p-6 space-y-5 border-2 border-[var(--coral)]/40">
+            <div className="studio-card p-5 sm:p-6 space-y-5 border-2 border-orange-500/40">
               {/* Sequential Queue Banner */}
               {queueIds.length > 0 && (
                 <div className="rounded-2xl p-3 bg-[var(--coral-soft)] flex flex-wrap items-center justify-between gap-2">
@@ -1474,15 +1474,15 @@ export function TeacherPanel({
                           role="alert"
                           className={`rounded-xl px-3.5 py-2 text-xs font-extrabold flex items-center justify-between gap-2 border ${
                             gradeBanner.type === 'ok'
-                              ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-red-500/12 border-red-500/40 text-red-600 dark:text-red-300'
+                              ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-red-500/15 border-red-500/40 text-red-600 dark:text-red-300'
                           }`}
                         >
                           <div className="flex items-center gap-1.5">
                             {gradeBanner.type === 'err' && <AlertTriangle className="w-4 h-4 shrink-0" />}
                             <span>{gradeBanner.text}</span>
                           </div>
-                          <button type="button" onClick={() => setGradeBanner(null)}>
+                          <button type="button" aria-label="بستن" onClick={() => setGradeBanner(null)}>
                             <X className="w-3.5 h-3.5" />
                           </button>
                         </motion.div>
@@ -1582,8 +1582,8 @@ export function TeacherPanel({
                     {filtered.map((s) => (
                       <tr
                         key={s.id}
-                        className={`hover:bg-[var(--surface-soft)]/60 transition ${
-                          selected?.id === s.id ? 'bg-[var(--coral-soft)]/35' : ''
+                        className={`hover:bg-[var(--surface-soft)] transition ${
+                          selected?.id === s.id ? 'bg-orange-500/10' : ''
                         }`}
                       >
                         <td className="p-3.5">
@@ -2128,38 +2128,40 @@ export function TeacherPanel({
         </div>
       )}
 
-      {/* Password Rotation Modal */}
-      <AnimatePresence>
-        {pwModalOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setPwModalOpen(false)}
-            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm p-4 grid place-items-center"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md studio-card p-6 space-y-4"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-black m-0">تغییر رمز عبور پنل دبیر</h3>
-                <button type="button" onClick={() => setPwModalOpen(false)}>
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              {pwModalMsg && (
+      {/* Password Rotation Modal (portaled to body for full viewport coverage) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {pwModalOpen && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setPwModalOpen(false)}
+                className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm p-4 grid place-items-center"
+              >
                 <div
-                  className={`p-3 rounded-xl text-xs font-bold ${
-                    pwModalMsg.type === 'ok'
-                      ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
-                      : 'bg-red-500/12 text-red-600 dark:text-red-300'
-                  }`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-md studio-card p-6 space-y-4"
                 >
-                  {pwModalMsg.text}
-                </div>
-              )}
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-base font-black m-0">تغییر رمز عبور پنل دبیر</h3>
+                    <button type="button" aria-label="بستن" onClick={() => setPwModalOpen(false)}>
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  {pwModalMsg && (
+                    <div
+                      className={`p-3 rounded-xl text-xs font-bold ${
+                        pwModalMsg.type === 'ok'
+                          ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                          : 'bg-red-500/15 text-red-600 dark:text-red-300'
+                      }`}
+                    >
+                      {pwModalMsg.text}
+                    </div>
+                  )}
 
               <div className="space-y-3">
                 <div className="space-y-1">
@@ -2224,38 +2226,42 @@ export function TeacherPanel({
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
 
-      {/* Emergency Recovery Code Generator Modal */}
-      <AnimatePresence>
-        {recModalOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setRecModalOpen(false)}
-            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm p-4 grid place-items-center"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md studio-card p-6 space-y-4"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-black m-0">تولید / بازنشانی کد بازیابی اضطراری</h3>
-                <button type="button" onClick={() => setRecModalOpen(false)}>
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
+      {/* Emergency Recovery Code Generator Modal (portaled to body for full viewport coverage) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {recModalOpen && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setRecModalOpen(false)}
+                className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm p-4 grid place-items-center"
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full max-w-md studio-card p-6 space-y-4"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-base font-black m-0">تولید / بازنشانی کد بازیابی اضطراری</h3>
+                    <button type="button" aria-label="بستن" onClick={() => setRecModalOpen(false)}>
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
 
-              <p className="text-xs text-[var(--muted)] leading-relaxed m-0">
-                با تولید کد بازیابی ۸ کاراکتری جدید، کد قبلی باطل می‌شود. این کد برای بازیابی رمز پنل در مواقع اضطراری کاربرد دارد.
-              </p>
+                  <p className="text-xs text-[var(--muted)] leading-relaxed m-0">
+                    با تولید کد بازیابی ۸ کاراکتری جدید، کد قبلی باطل می‌شود. این کد برای بازیابی رمز پنل در مواقع اضطراری کاربرد دارد.
+                  </p>
 
-              {recModalErr && (
-                <div className="p-3 rounded-xl bg-red-500/12 text-red-600 dark:text-red-300 text-xs font-bold">
-                  {recModalErr}
-                </div>
-              )}
+                  {recModalErr && (
+                    <div className="p-3 rounded-xl bg-red-500/15 text-red-600 dark:text-red-300 text-xs font-bold">
+                      {recModalErr}
+                    </div>
+                  )}
 
               {recModalResult ? (
                 <div className="rounded-2xl border-2 border-dashed border-[var(--violet)] bg-[var(--violet-soft)] p-4 text-center space-y-2">
@@ -2316,7 +2322,9 @@ export function TeacherPanel({
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
     </div>
   )
 }

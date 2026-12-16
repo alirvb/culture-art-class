@@ -4,6 +4,8 @@
 
 :root {
   --bg: #FAF9F6;
+  --header-bg: rgba(250, 249, 246, 0.92);
+  --nav-bg: rgba(255, 255, 255, 0.96);
   --surface: #FFFFFF;
   --surface-soft: #F3F1EC;
   --surface-elevated: #FFFFFF;
@@ -25,6 +27,8 @@
 
 :root[data-theme='dark'] {
   --bg: #121215;
+  --header-bg: rgba(18, 18, 21, 0.92);
+  --nav-bg: rgba(26, 26, 31, 0.96);
   --surface: #1A1A1F;
   --surface-soft: #222229;
   --surface-elevated: #24242C;
@@ -54,6 +58,7 @@
     background-color: var(--bg);
     color: var(--text);
     scroll-behavior: smooth;
+    transition: background-color 0.15s ease, color 0.15s ease;
   }
 
   body {
@@ -62,7 +67,7 @@
     color: var(--text);
     font-feature-settings: 'ss01';
     -webkit-font-smoothing: antialiased;
-    transition: background-color 0.25s ease, color 0.25s ease;
+    transition: background-color 0.15s ease, color 0.15s ease;
   }
 
   input,

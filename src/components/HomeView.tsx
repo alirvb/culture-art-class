@@ -69,7 +69,7 @@ export function HomeView({
             <button
               type="button"
               onClick={() => onStartSubmit()}
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[var(--coral)] text-white font-extrabold text-sm sm:text-base shadow-lg shadow-orange-500/20 hover:opacity-95 active:scale-[0.98] transition"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white font-extrabold text-sm sm:text-base shadow-lg shadow-orange-500/25 active:scale-[0.98] transition"
             >
               <Upload className="w-4 h-4" />
               <span>{t('home_submit_button')}</span>

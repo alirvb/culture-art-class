@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ChevronLeft,
@@ -223,106 +224,115 @@ export function GalleryWallView({
         </div>
       )}
 
-      {/* Full-Screen Lightbox */}
-      <AnimatePresence>
-        {activeLightboxSub && lightboxIdx !== null && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setLightboxIdx(null)}
-            className="fixed inset-0 z-50 bg-black/88 backdrop-blur-md p-4 sm:p-8 flex flex-col justify-between"
-          >
-            <div className="flex items-center justify-between text-white">
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold tabular-nums">
-                <span>
-                  {toPersianDigits(lightboxIdx + 1)} از {toPersianDigits(filtered.length)}
-                </span>
-              </div>
-              <button
-                type="button"
+      {/* Full-Screen Lightbox (portaled to body so fixed inset-0 covers full viewport) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {activeLightboxSub && lightboxIdx !== null && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
                 onClick={() => setLightboxIdx(null)}
-                className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white grid place-items-center transition"
+                className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md p-4 sm:p-8 flex flex-col justify-between"
               >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="flex-1 flex items-center justify-center gap-3 sm:gap-6 my-4 min-h-0"
-            >
-              {filtered.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setLightboxIdx((lightboxIdx - 1 + filtered.length) % filtered.length)}
-                  className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white grid place-items-center shrink-0 transition"
-                  title="قبلی"
-                >
-                  <ChevronRight className="w-6 h-6" />
-                </button>
-              )}
-
-              <div className="max-w-3xl max-h-full flex flex-col items-center gap-4">
-                {isImageFile(activeLightboxSub.file_mime, activeLightboxSub.file_url) ? (
-                  <GalleryFrame frameStyle={activeLightboxSub.frame_style}>
-                    <img
-                      src={activeLightboxSub.file_url}
-                      alt={activeLightboxSub.assignment_title}
-                      className="max-h-[65vh] w-auto object-contain block"
-                    />
-                  </GalleryFrame>
-                ) : (
-                  <a
-                    href={activeLightboxSub.file_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-6 py-4 rounded-2xl bg-white text-zinc-900 font-bold"
-                  >
-                    مشاهده فایل اثر ({activeLightboxSub.file_name})
-                  </a>
-                )}
-
-                <div className="text-center text-white space-y-2">
-                  <div className="text-lg font-black">{activeLightboxSub.student_name}</div>
-                  <div className="text-xs text-zinc-300">
-                    پایه {gradeLabel(activeLightboxSub.grade)}، کلاس {activeLightboxSub.class_name} —{' '}
-                    {activeLightboxSub.assignment_title}
+                <div className="flex items-center justify-between text-white">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-bold tabular-nums">
+                    <span>
+                      {toPersianDigits(lightboxIdx + 1)} از {toPersianDigits(filtered.length)}
+                    </span>
                   </div>
-                  {activeLightboxSub.art_badges && activeLightboxSub.art_badges.length > 0 && (
-                    <div className="flex flex-wrap justify-center gap-1.5">
-                      {activeLightboxSub.art_badges.map((b) => (
-                        <ArtBadgePill key={b} badge={b} />
-                      ))}
+                  <button
+                    type="button"
+                    aria-label="بستن"
+                    onClick={() => setLightboxIdx(null)}
+                    className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white grid place-items-center transition"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex-1 flex items-center justify-center gap-3 sm:gap-6 my-4 min-h-0"
+                >
+                  {filtered.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label="قبلی"
+                      onClick={() => setLightboxIdx((lightboxIdx - 1 + filtered.length) % filtered.length)}
+                      className="w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white grid place-items-center shrink-0 transition"
+                      title="قبلی"
+                    >
+                      <ChevronRight className="w-6 h-6" />
+                    </button>
+                  )}
+
+                  <div className="max-w-3xl max-h-full flex flex-col items-center gap-4">
+                    {isImageFile(activeLightboxSub.file_mime, activeLightboxSub.file_url) ? (
+                      <GalleryFrame frameStyle={activeLightboxSub.frame_style}>
+                        <img
+                          src={activeLightboxSub.file_url}
+                          alt={activeLightboxSub.assignment_title}
+                          className="max-h-[65vh] w-auto object-contain block"
+                        />
+                      </GalleryFrame>
+                    ) : (
+                      <a
+                        href={activeLightboxSub.file_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="px-6 py-4 rounded-2xl bg-white text-zinc-900 font-bold"
+                      >
+                        مشاهده فایل اثر ({activeLightboxSub.file_name})
+                      </a>
+                    )}
+
+                    <div className="text-center text-white space-y-2">
+                      <div className="text-lg font-black">{activeLightboxSub.student_name}</div>
+                      <div className="text-xs text-zinc-300">
+                        پایه {gradeLabel(activeLightboxSub.grade)}، کلاس {activeLightboxSub.class_name} —{' '}
+                        {activeLightboxSub.assignment_title}
+                      </div>
+                      {activeLightboxSub.art_badges && activeLightboxSub.art_badges.length > 0 && (
+                        <div className="flex flex-wrap justify-center gap-1.5">
+                          {activeLightboxSub.art_badges.map((b) => (
+                            <ArtBadgePill key={b} badge={b} />
+                          ))}
+                        </div>
+                      )}
                     </div>
+                  </div>
+
+                  {filtered.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label="بعدی"
+                      onClick={() => setLightboxIdx((lightboxIdx + 1) % filtered.length)}
+                      className="w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white grid place-items-center shrink-0 transition"
+                      title="بعدی"
+                    >
+                      <ChevronLeft className="w-6 h-6" />
+                    </button>
                   )}
                 </div>
-              </div>
-
-              {filtered.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setLightboxIdx((lightboxIdx + 1) % filtered.length)}
-                  className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white grid place-items-center shrink-0 transition"
-                  title="بعدی"
-                >
-                  <ChevronLeft className="w-6 h-6" />
-                </button>
-              )}
-            </div>
-          </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
 
-      {/* Classroom Smartboard Slideshow Mode */}
-      <AnimatePresence>
-        {slideshowOpen && activeSlideSub && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-[#0b0b0e] text-white flex flex-col p-4 sm:p-8"
-          >
+      {/* Classroom Smartboard Slideshow Mode (portaled to body for full viewport coverage) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {slideshowOpen && activeSlideSub && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-50 bg-[#0b0b0e] text-white flex flex-col p-4 sm:p-8"
+              >
             {/* Top Bar */}
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
@@ -444,7 +454,9 @@ export function GalleryWallView({
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
     </div>
   )
 }

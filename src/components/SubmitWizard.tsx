@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import QRCode from 'qrcode'
 import {
@@ -374,9 +375,9 @@ export function SubmitWizard({
   }
 
   const stepsMeta = [
-    { num: 1 as const, label: 'مشخصات هنرجو', icon: User },
-    { num: 2 as const, label: 'تکلیف و راهنما', icon: BookOpen },
-    { num: 3 as const, label: 'آپلود و قاب مجازی', icon: Images },
+    { num: 1 as const, label: 'مشخصات هنرجو', shortLabel: 'مشخصات', icon: User },
+    { num: 2 as const, label: 'تکلیف و راهنما', shortLabel: 'تکلیف', icon: BookOpen },
+    { num: 3 as const, label: 'آپلود و قاب مجازی', shortLabel: 'آپلود و قاب', icon: Images },
   ]
 
   return (
@@ -409,18 +410,19 @@ export function SubmitWizard({
                     goToStep(s.num)
                   }
                 }}
-                className={`flex items-center justify-center sm:justify-start gap-2 px-3 py-2.5 rounded-2xl border text-xs sm:text-sm font-bold transition ${
+                className={`flex flex-col sm:flex-row items-center justify-center sm:justify-start gap-1 sm:gap-2 px-2 sm:px-3 py-2 sm:py-2.5 rounded-2xl border text-[11px] sm:text-sm font-bold transition ${
                   active
-                    ? 'bg-[var(--coral)] text-white border-[var(--coral)] shadow-md shadow-orange-500/20'
+                    ? 'bg-orange-500 text-white border-orange-500 shadow-md shadow-orange-500/20'
                     : done
-                      ? 'bg-[var(--emerald-soft)] text-[var(--emerald)] border-[var(--emerald)]/30'
+                      ? 'bg-[var(--emerald-soft)] text-[var(--emerald)] border-emerald-500/30'
                       : 'bg-[var(--surface-soft)] border-[var(--border)] text-[var(--muted)]'
                 }`}
               >
                 <span className="w-6 h-6 rounded-full bg-black/10 grid place-items-center shrink-0 tabular-nums">
                   {done ? <Check className="w-3.5 h-3.5" /> : <Icon className="w-3.5 h-3.5" />}
                 </span>
-                <span className="truncate">{s.label}</span>
+                <span className="sm:hidden leading-tight text-center">{s.shortLabel}</span>
+                <span className="hidden sm:inline truncate">{s.label}</span>
               </button>
             )
           })}
@@ -609,8 +611,8 @@ export function SubmitWizard({
                       key={a.id}
                       className={`rounded-2xl border-2 transition overflow-hidden ${
                         selected
-                          ? 'border-[var(--coral)] bg-[var(--coral-soft)]/40'
-                          : 'border-[var(--border)] bg-[var(--surface-soft)]/50 hover:border-[var(--border-strong)]'
+                          ? 'border-[var(--coral)] bg-orange-500/10'
+                          : 'border-[var(--border)] bg-[var(--surface-soft)] hover:border-[var(--border-strong)]'
                       }`}
                     >
                       <div
@@ -703,7 +705,7 @@ export function SubmitWizard({
                                       </p>
                                     )}
                                     {a.teacher_tips && (
-                                      <div className="p-3 rounded-xl bg-[var(--violet-soft)]/50 border border-[var(--violet)]/20 text-xs sm:text-sm leading-relaxed">
+                                      <div className="p-3 rounded-xl bg-[var(--violet-soft)] border border-violet-500/25 text-xs sm:text-sm leading-relaxed">
                                         {a.teacher_tips}
                                       </div>
                                     )}
@@ -815,7 +817,7 @@ export function SubmitWizard({
                 className={`cursor-pointer rounded-2xl border-2 border-dashed p-6 text-center transition ${
                   isDragging
                     ? 'border-[var(--coral)] bg-[var(--coral-soft)]'
-                    : 'border-[var(--border-strong)] bg-[var(--surface-soft)]/70 hover:border-[var(--coral)]'
+                    : 'border-[var(--border-strong)] bg-[var(--surface-soft)] hover:border-[var(--coral)]'
                 }`}
               >
                 {compressing ? (
@@ -953,35 +955,40 @@ export function SubmitWizard({
       </AnimatePresence>
 
       {/* Reference Image Modal */}
-      <AnimatePresence>
-        {refLightboxUrl && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setRefLightboxUrl(null)}
-            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm p-4 grid place-items-center"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="relative max-w-3xl w-full bg-[var(--surface)] p-3 rounded-2xl"
-            >
-              <button
-                type="button"
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {refLightboxUrl && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
                 onClick={() => setRefLightboxUrl(null)}
-                className="absolute top-5 left-5 w-9 h-9 rounded-full bg-black/70 text-white grid place-items-center"
+                className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm p-4 grid place-items-center"
               >
-                <X className="w-5 h-5" />
-              </button>
-              <img
-                src={refLightboxUrl}
-                alt="نمونه کار دبیر"
-                className="w-full max-h-[82vh] object-contain rounded-xl"
-              />
-            </div>
-          </motion.div>
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="relative max-w-3xl w-full bg-[var(--surface)] p-3 rounded-2xl"
+                >
+                  <button
+                    type="button"
+                    aria-label="بستن"
+                    onClick={() => setRefLightboxUrl(null)}
+                    className="absolute top-5 left-5 w-9 h-9 rounded-full bg-black/75 text-white grid place-items-center"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                  <img
+                    src={refLightboxUrl}
+                    alt="نمونه کار دبیر"
+                    className="w-full max-h-[82vh] object-contain rounded-xl"
+                  />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
         )}
-      </AnimatePresence>
     </div>
   )
 }

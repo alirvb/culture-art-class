@@ -341,7 +341,7 @@ export function TrackView({
 
           {/* Teacher Feedback */}
           {tracked.feedback && (
-            <div className="rounded-2xl p-4 bg-[var(--cobalt-soft)]/50 border border-[var(--cobalt)]/20 space-y-1.5">
+            <div className="rounded-2xl p-4 bg-[var(--cobalt-soft)] border border-blue-500/25 space-y-1.5">
               <div className="flex items-center gap-1.5 text-xs font-extrabold text-[var(--cobalt)]">
                 <MessageSquareText className="w-4 h-4" />
                 <span>نظر و بازخورد دبیر</span>
@@ -365,7 +365,7 @@ export function TrackView({
 
           {/* Pre-Review Re-Upload Section (Only while ungraded) */}
           {isUngradedStatus(tracked.status) && (
-            <div className="rounded-2xl p-4 border border-dashed border-[var(--coral)]/50 bg-[var(--coral-soft)]/30 space-y-3">
+            <div className="rounded-2xl p-4 border border-dashed border-orange-500/45 bg-orange-500/10 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="space-y-0.5">
                   <p className="text-sm font-extrabold m-0 flex items-center gap-1.5">

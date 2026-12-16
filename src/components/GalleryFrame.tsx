@@ -98,10 +98,10 @@ export function DeadlineBadge({ deadline }: { deadline: string | null | undefine
 
   const colorCls =
     info.state === 'green'
-      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
       : info.state === 'amber'
         ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
-        : 'bg-zinc-500/12 text-zinc-600 dark:text-zinc-400 border-zinc-500/20'
+        : 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-400 border-zinc-500/20'
 
   return (
     <span

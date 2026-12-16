@@ -230,7 +230,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col">
       {/* Desktop & Mobile Top Header */}
-      <header className="sticky top-0 z-40 backdrop-blur-md bg-[var(--bg)]/88 border-b border-[var(--border)]">
+      <header className="sticky top-0 z-40 backdrop-blur-md bg-[var(--header-bg)] border-b border-[var(--border)]">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           {/* Studio Brand (clickable to return Home) */}
           <button
@@ -310,7 +310,7 @@ export default function App() {
       {/* Main Content Container */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 pt-5 pb-28 md:pb-12 space-y-5">
         {!SUPABASE_CONFIGURED && (
-          <div className="rounded-2xl p-4 bg-amber-500/12 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs sm:text-sm leading-relaxed">
+          <div className="rounded-2xl p-4 bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs sm:text-sm leading-relaxed">
             <b>حالت پیش‌نمایش محلی:</b> متغیرهای اتصال Supabase تنظیم نشده‌اند؛ داده‌ها موقتاً در همین مرورگر ذخیره می‌شوند. برای همگام‌سازی بین گوشی دانش‌آموز و پنل دبیر، کلیدهای{' '}
             <code dir="ltr" className="font-bold">VITE_SUPABASE_URL</code> و{' '}
             <code dir="ltr" className="font-bold">VITE_SUPABASE_ANON_KEY</code> را در تنظیمات میزبان قرار دهید.
@@ -473,7 +473,7 @@ export default function App() {
       {/* Mobile Thumb-Friendly Fixed Bottom Navigation Bar */}
       <nav
         aria-label="منوی سریع موبایل"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--surface)]/95 backdrop-blur-md border-t border-[var(--border-strong)] px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--nav-bg)] backdrop-blur-md border-t border-[var(--border-strong)] px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
       >
         <div className="grid grid-cols-4 gap-1">
           {navItems
