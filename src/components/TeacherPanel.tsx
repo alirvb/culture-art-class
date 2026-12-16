@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertTriangle,
@@ -182,7 +183,7 @@ export function TeacherPanel({
     if (gradeBannerTimerRef.current) window.clearTimeout(gradeBannerTimerRef.current)
     gradeBannerTimerRef.current = window.setTimeout(() => {
       setGradeBanner(null)
-    }, 3500)
+    }, type === 'ok' ? 3000 : 4500)
   }
 
   const triggerSavedBtn = (which: 'save' | 'saveNext') => {
@@ -362,7 +363,8 @@ export function TeacherPanel({
       await onRefresh()
 
       triggerSavedBtn(advanceNext ? 'saveNext' : 'save')
-      const successMsg = `نمره و بازخورد برای ${savedStudentName} با موفقیت ثبت شد ✓`
+      const toastMsg = `نمره و بازخورد ${savedStudentName} با موفقیت ثبت شد ✓`
+      const inlineMsg = '✓ تغییرات در دیتابیس ذخیره شد'
 
       if (advanceNext && queueIds.length > 0) {
         const nextIdx = queueIndex + 1
@@ -372,19 +374,18 @@ export function TeacherPanel({
           if (nextSub) {
             openSubmission(nextSub, true)
           }
-          showGradeBanner('ok', successMsg)
-          showToast('ok', successMsg)
+          showGradeBanner('ok', inlineMsg)
+          showToast('ok', toastMsg)
         } else {
           setQueueIds([])
           setSelected({ ...selected, ...patch })
-          const doneMsg = `${successMsg} (تمام آثار صف بررسی شدند)`
-          showGradeBanner('ok', doneMsg)
-          showToast('ok', doneMsg)
+          showGradeBanner('ok', inlineMsg)
+          showToast('ok', `${toastMsg} (تمام آثار صف بررسی شدند)`)
         }
       } else {
         setSelected({ ...selected, ...patch })
-        showGradeBanner('ok', successMsg)
-        showToast('ok', successMsg)
+        showGradeBanner('ok', inlineMsg)
+        showToast('ok', toastMsg)
       }
     } catch {
       const errMsg = 'خطا در ثبت نمره؛ لطفاً اتصال اینترنت را بررسی کنید'
@@ -974,45 +975,47 @@ export function TeacherPanel({
         </div>
       </div>
 
-      {/* Floating Toast Notification (always visible regardless of scroll) */}
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            initial={{ opacity: 0, y: -16, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -16, scale: 0.96 }}
-            transition={{ duration: 0.22 }}
-            role="status"
-            aria-live="polite"
-            className="fixed top-20 inset-x-4 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-50 sm:w-full sm:max-w-lg pointer-events-none"
-          >
-            <div
-              className={`pointer-events-auto rounded-2xl px-4 py-3.5 text-xs sm:text-sm font-extrabold flex items-center justify-between gap-3 border shadow-xl backdrop-blur-md ${
-                toast.type === 'ok'
-                  ? 'bg-emerald-600 text-white border-emerald-400/50'
-                  : 'bg-red-600 text-white border-red-400/50'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                {toast.type === 'ok' ? (
-                  <CheckCircle2 className="w-5 h-5 shrink-0" />
-                ) : (
-                  <AlertTriangle className="w-5 h-5 shrink-0" />
-                )}
-                <span>{toast.text}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setToast(null)}
-                className="p-1 rounded-lg hover:bg-white/15 transition shrink-0"
-                aria-label="بستن اعلان"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </motion.div>
+      {/* Viewport-Fixed Floating Toast Portal (always pinned over visible viewport) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[100] w-[min(92vw,540px)] pointer-events-none">
+            <AnimatePresence>
+              {toast && (
+                <motion.div
+                  initial={{ opacity: 0, y: 20, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 20, scale: 0.96 }}
+                  transition={{ duration: 0.22 }}
+                  role="status"
+                  aria-live="polite"
+                  className={`pointer-events-auto rounded-2xl px-5 py-3.5 text-xs sm:text-sm font-extrabold flex items-center justify-between gap-3 border shadow-2xl ${
+                    toast.type === 'ok'
+                      ? 'bg-emerald-600 text-white border-emerald-300/45 shadow-emerald-950/35'
+                      : 'bg-red-600 text-white border-red-300/45 shadow-red-950/35'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    {toast.type === 'ok' ? (
+                      <CheckCircle2 className="w-5 h-5 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-5 h-5 shrink-0" />
+                    )}
+                    <span>{toast.text}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setToast(null)}
+                    className="p-1 rounded-lg hover:bg-white/15 transition shrink-0"
+                    aria-label="بستن اعلان"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>,
+          document.body
         )}
-      </AnimatePresence>
 
       {/* Summary Stat Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -1407,46 +1410,18 @@ export function TeacherPanel({
                     />
                   </div>
 
-                  {/* Inline Save Confirmation / Network Error Banner */}
-                  <AnimatePresence>
-                    {gradeBanner && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 6 }}
-                        transition={{ duration: 0.2 }}
-                        role="alert"
-                        className={`rounded-2xl p-3 text-xs sm:text-sm font-extrabold flex items-center justify-between gap-2 border ${
-                          gradeBanner.type === 'ok'
-                            ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
-                            : 'bg-red-500/12 border-red-500/40 text-red-600 dark:text-red-300'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2">
-                          {gradeBanner.type === 'ok' ? (
-                            <CheckCircle2 className="w-4 h-4 shrink-0" />
-                          ) : (
-                            <AlertTriangle className="w-4 h-4 shrink-0" />
-                          )}
-                          <span>{gradeBanner.text}</span>
-                        </div>
-                        <button type="button" onClick={() => setGradeBanner(null)}>
-                          <X className="w-4 h-4" />
-                        </button>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-
                   {/* Primary Action Buttons */}
-                  <div className="space-y-2 pt-2">
+                  <div className="space-y-2.5 pt-2">
                     <div className="flex flex-wrap gap-2">
                       {queueIds.length > 0 && queueIndex < queueIds.length - 1 && (
                         <button
                           type="button"
                           disabled={savingGrade}
                           onClick={() => void saveCurrentGrade(true)}
-                          className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-white text-xs sm:text-sm font-extrabold hover:opacity-95 disabled:opacity-60 transition ${
-                            justSavedBtn === 'saveNext' ? 'bg-emerald-600' : 'bg-[var(--coral)]'
+                          className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-white text-xs sm:text-sm font-extrabold hover:opacity-95 disabled:opacity-60 transition-all ${
+                            justSavedBtn === 'saveNext'
+                              ? 'bg-emerald-600 ring-4 ring-emerald-500/30 shadow-lg shadow-emerald-500/25'
+                              : 'bg-[var(--coral)]'
                           }`}
                         >
                           {savingGrade ? (
@@ -1456,7 +1431,9 @@ export function TeacherPanel({
                           ) : (
                             <Save className="w-4 h-4" />
                           )}
-                          <span>{justSavedBtn === 'saveNext' ? 'ثبت شد ✓' : 'ذخیره و اثر بعدی'}</span>
+                          <span>
+                            {justSavedBtn === 'saveNext' ? 'با موفقیت ثبت شد ✓' : 'ذخیره و اثر بعدی'}
+                          </span>
                           {justSavedBtn !== 'saveNext' && !savingGrade && <ArrowLeft className="w-4 h-4" />}
                         </button>
                       )}
@@ -1465,8 +1442,10 @@ export function TeacherPanel({
                         type="button"
                         disabled={savingGrade}
                         onClick={() => void saveCurrentGrade(false)}
-                        className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-white text-xs sm:text-sm font-extrabold hover:opacity-95 disabled:opacity-60 transition ${
-                          justSavedBtn === 'save' ? 'bg-emerald-600 shadow-lg shadow-emerald-500/25' : 'bg-[var(--emerald)]'
+                        className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-white text-xs sm:text-sm font-extrabold hover:opacity-95 disabled:opacity-60 transition-all ${
+                          justSavedBtn === 'save'
+                            ? 'bg-emerald-600 ring-4 ring-emerald-500/30 shadow-lg shadow-emerald-500/25'
+                            : 'bg-[var(--emerald)]'
                         }`}
                       >
                         {savingGrade ? (
@@ -1478,11 +1457,37 @@ export function TeacherPanel({
                           {savingGrade
                             ? 'در حال ثبت…'
                             : justSavedBtn === 'save'
-                              ? 'ثبت شد ✓'
+                              ? 'با موفقیت ثبت شد ✓'
                               : 'ذخیره نمره و بازخورد'}
                         </span>
                       </button>
                     </div>
+
+                    {/* Inline Status Line Directly Below Save Buttons */}
+                    <AnimatePresence>
+                      {gradeBanner && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.18 }}
+                          role="alert"
+                          className={`rounded-xl px-3.5 py-2 text-xs font-extrabold flex items-center justify-between gap-2 border ${
+                            gradeBanner.type === 'ok'
+                              ? 'bg-emerald-500/12 border-emerald-500/35 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-red-500/12 border-red-500/40 text-red-600 dark:text-red-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            {gradeBanner.type === 'err' && <AlertTriangle className="w-4 h-4 shrink-0" />}
+                            <span>{gradeBanner.text}</span>
+                          </div>
+                          <button type="button" onClick={() => setGradeBanner(null)}>
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       <button
